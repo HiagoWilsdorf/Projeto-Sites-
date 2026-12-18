@@ -152,8 +152,27 @@ function docBlock(t) {
   </div>`;
 }
 
+// Reduz fotos no próprio celular antes de enviar (lado maior 1600px, JPEG). Mantém o original se não conseguir.
+async function compressImage(file) {
+  if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(file.type) || file.size < 600 * 1024) return file;
+  try {
+    const url = URL.createObjectURL(file);
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * scale);
+    c.height = Math.round(img.naturalHeight * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.82));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch { return file; }
+}
+
 async function uploadFiles(input) {
-  const file = input.files[0];
+  let file = input.files[0];
+  if (file) file = await compressImage(file);
   if (!file) return;
   const type = input.dataset.type;
   const lim = state.limits[input.dataset.kind] || state.limits.file;

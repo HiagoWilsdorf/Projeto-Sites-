@@ -4,13 +4,13 @@ const DB = require('./db');
 const F = require('./finance');
 const M = require('./messaging');
 const auth = require('./auth');
-const { runAutomations } = require('./scheduler');
+const { runAutomations, buildDigest, digestTemplate, dailyPosition } = require('./scheduler');
 const { createStorage, LIMITS } = require('./storage');
 const backup = require('./backup');
 
 const SECRET_KEYS = ['wa_cloud_token', 'wa_evolution_apikey', 'wa_zapi_token', 'wa_zapi_client_token'];
 const MASK = '••••••••';
-const METHODS = ['simple', 'price', 'interest_only'];
+const METHODS = ['flat_total', 'simple', 'price', 'interest_only'];
 const FREQS = ['monthly', 'biweekly', 'weekly', 'daily'];
 const OPEN_APP = ['pending', 'needs_changes'];
 
@@ -117,7 +117,7 @@ function createApp(opts = {}) {
   app.get('/api/cron/automations', async (req, res) => {
     const secret = process.env.CRON_SECRET;
     if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.sendStatus(401);
-    res.json(await runAutomations(db, { force: true }));
+    res.json(await runAutomations(db, { force: true, cron: true }));
   });
 
   app.get('/api/cron/backup', async (req, res) => {
@@ -403,9 +403,9 @@ function createApp(opts = {}) {
   });
 
   // ---------- Leituras compartilhadas ----------
-  async function loanWithState(loan, ref) {
+  async function loanWithState(loan, ref, preloaded) {
     ref = ref || await today();
-    const insts = (await db.query('SELECT * FROM installments WHERE loan_id=$1 ORDER BY number', [loan.id])).map((i) => F.installmentState(i, loan, ref));
+    const insts = (preloaded || await db.query('SELECT * FROM installments WHERE loan_id=$1 ORDER BY number', [loan.id])).map((i) => F.installmentState(i, loan, ref));
     const open = insts.filter((i) => i.status === 'open');
     return {
       ...loan,
@@ -420,6 +420,16 @@ function createApp(opts = {}) {
     };
   }
   const summarize = (l) => { const { installments, ...rest } = l; void installments; return rest; };
+  /** Vários empréstimos de uma vez: uma consulta para todas as parcelas. */
+  async function loansWithState(loans, ref) {
+    if (!loans.length) return [];
+    const rows = await db.query('SELECT * FROM installments WHERE loan_id = ANY($1::int[]) ORDER BY loan_id, number', [loans.map((l) => l.id)]);
+    const by = new Map();
+    for (const r of rows) { if (!by.has(r.loan_id)) by.set(r.loan_id, []); by.get(r.loan_id).push(r); }
+    const out = [];
+    for (const l of loans) out.push(await loanWithState(l, ref, by.get(l.id) || []));
+    return out;
+  }
 
   async function openInstallments(ref, ownerId) {
     const params = [];
@@ -480,6 +490,11 @@ function createApp(opts = {}) {
         unread_inbound: await db.val(`SELECT COUNT(*)::int FROM messages WHERE ${wm} AND direction='in' AND status='received'`, pm),
         applications_review: await db.val(`SELECT COUNT(*)::int FROM applications WHERE ${wm} AND status='submitted'`, pm),
         applications_open: await db.val(`SELECT COUNT(*)::int FROM applications WHERE ${wm} AND status IN ('pending','needs_changes')`, pm),
+        // Operação do dia (empréstimo diário)
+        due_today: open.filter((i) => i.due_date === ref).reduce((s, i) => s + i.remaining_cents, 0),
+        due_today_clients: new Set(open.filter((i) => i.due_date <= ref).map((i) => i.client_id)).size,
+        to_collect_today: open.filter((i) => i.due_date <= ref).reduce((s, i) => s + i.remaining_cents, 0),
+        received_today: await sumPay(ref, ref),
         backup: isAdmin(req) ? await backup.lastStatus(db) : undefined,
       },
       overdue: overdue.slice(0, 20).map(tag),
@@ -537,8 +552,7 @@ function createApp(opts = {}) {
   api.get('/clients/:id', async (req, res) => {
     const c = await clientFor(req, req.params.id);
     const ref = await today();
-    const loans = [];
-    for (const l of await db.query('SELECT * FROM loans WHERE client_id=$1 ORDER BY start_date DESC, id DESC', [c.id])) loans.push(summarize(await loanWithState(l, ref)));
+    const loans = (await loansWithState(await db.query('SELECT * FROM loans WHERE client_id=$1 ORDER BY start_date DESC, id DESC', [c.id]), ref)).map(summarize);
     const messages = await db.query('SELECT * FROM messages WHERE client_id=$1 OR (application_id IS NOT NULL AND application_id=$2) ORDER BY created_at DESC, id DESC LIMIT 300', [c.id, c.application_id || 0]);
     const payments = await db.query(`SELECT p.*, i.number FROM payments p JOIN installments i ON i.id=p.installment_id JOIN loans l ON l.id=p.loan_id
       WHERE l.client_id=$1 ORDER BY p.paid_at DESC, p.id DESC LIMIT 100`, [c.id]);
@@ -596,6 +610,19 @@ function createApp(opts = {}) {
     res.status(201).json(await withLink(msg, c.phone));
   });
 
+  api.post('/clients/:id/daily-charge', async (req, res) => {
+    const c = await clientFor(req, req.params.id);
+    const ref = await today();
+    const rows = await db.query(`SELECT i.*, l.late_fee_percent, l.late_interest_daily, l.installments_count, l.owner_id FROM installments i
+      JOIN loans l ON l.id=i.loan_id WHERE l.client_id=$1 AND l.status='active' AND i.status='open' AND i.due_date <= $2 ORDER BY i.due_date, i.number`, [c.id, ref]);
+    const s = await DB.accountSettings(db, c.owner_id);
+    const d = await buildDigest(db, { client: c, settings: s, today: ref, rows, templateBody: await digestTemplate(db) });
+    if (!d) throw bad('Este cliente não tem nada vencendo hoje nem em atraso');
+    if (req.body?.preview) return res.json({ body: d.body });
+    const msg = await M.dispatch(db, { ownerId: c.owner_id, client: c, loanId: d.loanId, installmentId: d.installmentId, channel: 'whatsapp', kind: 'daily', body: d.body, settings: s });
+    res.status(201).json(await withLink(msg, c.phone));
+  });
+
   api.post('/preview-message', async (req, res) => {
     const b = req.body || {};
     const c = b.client_id ? await clientFor(req, b.client_id) : { name: 'Cliente Exemplo', phone: '' };
@@ -618,20 +645,23 @@ function createApp(opts = {}) {
     if (!frequency) throw bad('Frequência inválida');
     if (!(count >= 1 && count <= 600)) throw bad('Quantidade de parcelas inválida (1 a 600)');
     const start = isDate(b.start_date) ? b.start_date : await today();
-    const firstDue = isDate(b.first_due_date) ? b.first_due_date
-      : frequency === 'monthly' ? F.addMonths(start, 1) : F.addDays(start, { biweekly: 14, weekly: 7, daily: 1 }[frequency]);
     const g = await DB.getSettings(db);
+    // Dias da semana sem parcela (só para parcelas diárias): "0" = domingo, "0,6" = sábado e domingo.
+    const skipDays = frequency === 'daily' ? F.parseSkipDays(b.skip_days ?? g.default_skip_days) : [];
+    let firstDue = isDate(b.first_due_date) ? b.first_due_date
+      : frequency === 'monthly' ? F.addMonths(start, 1) : F.addDays(start, { biweekly: 14, weekly: 7, daily: 1 }[frequency]);
+    if (frequency === 'daily') firstDue = F.nextBusinessDay(firstDue, skipDays);
     const num = (v, d) => (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : Number(d));
-    return { principal, rate, method, frequency, count, start, firstDue,
+    return { principal, rate, method, frequency, count, start, firstDue, skipDays,
       lateFee: num(b.late_fee_percent, g.default_late_fee_percent), lateDaily: num(b.late_interest_daily, g.default_late_interest_daily), notes: str(b.notes, 4000) };
   }
-  const schedule = (inp) => F.buildSchedule({ principalCents: inp.principal, rate: inp.rate, method: inp.method, count: inp.count, firstDueDate: inp.firstDue, frequency: inp.frequency });
+  const schedule = (inp) => F.buildSchedule({ principalCents: inp.principal, rate: inp.rate, method: inp.method, count: inp.count, firstDueDate: inp.firstDue, frequency: inp.frequency, skipDays: inp.skipDays });
 
   api.post('/loans/simulate', async (req, res) => {
     const inp = await loanInput(req.body || {});
     const rows = schedule(inp);
     const total = rows.reduce((s, r) => s + r.amount_cents, 0);
-    res.json({ installments: rows, total_cents: total, interest_cents: total - inp.principal, first_due_date: inp.firstDue });
+    res.json({ installments: rows, total_cents: total, interest_cents: total - inp.principal, first_due_date: inp.firstDue, last_due_date: rows.at(-1)?.due_date });
   });
 
   api.post('/loans', async (req, res) => {
@@ -654,8 +684,8 @@ function createApp(opts = {}) {
     const loanId = await db.tx(async (q) => {
       if (!client.id) client = await insertClient(q, ownerId, client);
       const [l] = await q.query(`INSERT INTO loans(owner_id, client_id, principal_cents, interest_rate, method, frequency, installments_count, start_date, first_due_date,
-        late_fee_percent, late_interest_daily, total_cents, notes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
-      [ownerId, client.id, inp.principal, inp.rate, inp.method, inp.frequency, inp.count, inp.start, inp.firstDue, inp.lateFee, inp.lateDaily, total, inp.notes]);
+        late_fee_percent, late_interest_daily, total_cents, notes, skip_days) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+      [ownerId, client.id, inp.principal, inp.rate, inp.method, inp.frequency, inp.count, inp.start, inp.firstDue, inp.lateFee, inp.lateDaily, total, inp.notes, inp.skipDays.join(',')]);
       for (const r of rows) {
         await q.query('INSERT INTO installments(loan_id, number, due_date, amount_cents, principal_cents, interest_cents) VALUES ($1,$2,$3,$4,$5,$6)',
           [l.id, r.number, r.due_date, r.amount_cents, r.principal_cents, r.interest_cents]);
@@ -683,11 +713,8 @@ function createApp(opts = {}) {
     if (['active', 'paid', 'canceled'].includes(req.query.status)) { p.push(req.query.status); f = `AND l.status=$${p.length}`; }
     const rows = await db.query(`SELECT l.*, c.name AS client_name, c.phone AS client_phone FROM loans l JOIN clients c ON c.id=l.client_id
       WHERE ${w} ${f} ORDER BY l.start_date DESC, l.id DESC`, p);
-    const ref = await today();
     const names = await accountNames();
-    const out = [];
-    for (const l of rows) out.push({ ...summarize(await loanWithState(l, ref)), account_name: names[l.owner_id] });
-    res.json(out);
+    res.json((await loansWithState(rows, await today())).map((l) => ({ ...summarize(l), account_name: names[l.owner_id] })));
   });
 
   api.get('/loans/:id', async (req, res) => {
@@ -779,6 +806,65 @@ function createApp(opts = {}) {
     res.json({ applied, leftover_cents: amount, receipt, loan: await loanWithState(await db.one('SELECT * FROM loans WHERE id=$1', [loan.id])) });
   });
 
+  // Recebimento do dia de um cliente: abate primeiro as parcelas mais antigas (de todos os empréstimos ativos),
+  // depois a de hoje e, se sobrar, as próximas.
+  api.post('/clients/:id/pay-day', async (req, res) => {
+    const b = req.body || {};
+    const c = await clientFor(req, req.params.id);
+    const paidAt = isDate(b.paid_at) ? b.paid_at : await today();
+    let amount = int(b.amount_cents);
+    if (!(amount > 0)) throw bad('Informe o valor recebido');
+    const total = amount;
+    const touched = new Set();
+    const applied = await db.tx(async (q) => {
+      const rows = await q.query(`SELECT i.*, l.late_fee_percent, l.late_interest_daily, l.installments_count FROM installments i
+        JOIN loans l ON l.id=i.loan_id WHERE l.client_id=$1 AND l.status='active' AND i.status='open' ORDER BY i.due_date, l.id, i.number`, [c.id]);
+      if (!rows.length) throw bad('Este cliente não tem parcelas em aberto');
+      if (b.waive_penalty) await q.query("UPDATE installments SET waived_penalty=TRUE WHERE id = ANY($1::int[]) AND due_date < $2", [rows.map((r) => r.id), paidAt]);
+      const out = [];
+      for (const r of rows) {
+        if (amount <= 0) break;
+        if (b.carry_over === false && r.due_date > paidAt) break;
+        const [cur] = await q.query('SELECT * FROM installments WHERE id=$1', [r.id]);
+        const st = F.installmentState(cur, r, paidAt);
+        const part = Math.min(amount, st.remaining_cents);
+        if (part <= 0) continue;
+        const newPaid = cur.paid_cents + part;
+        const done = newPaid >= st.updated_amount_cents;
+        await q.query('UPDATE installments SET paid_cents=$1, status=$2, penalty_cents=$3, paid_at=$4 WHERE id=$5',
+          [newPaid, done ? 'paid' : 'open', done ? st.current_penalty_cents : 0, done ? paidAt : null, r.id]);
+        await q.query('INSERT INTO payments(installment_id, loan_id, amount_cents, paid_at, method, notes) VALUES ($1,$2,$3,$4,$5,$6)',
+          [r.id, r.loan_id, part, paidAt, str(b.method || 'pix', 30), str(b.notes, 300)]);
+        out.push({ installment_id: r.id, loan_id: r.loan_id, number: r.number, amount_cents: part, settled: done });
+        touched.add(r.loan_id);
+        amount -= part;
+      }
+      if (!out.length) throw bad('Nada a pagar');
+      for (const id of touched) await refreshLoanStatus(q, id);
+      await logNote(q, { ownerId: c.owner_id, clientId: c.id, loanId: out[0].loan_id, installmentId: out[0].installment_id, kind: 'receipt',
+        body: `Pagamento recebido: ${F.formatBRL(total - amount)} (${out.map((a) => `#${a.loan_id} parcela ${a.number}${a.settled ? ' quitada' : ' parcial'}`).join(', ')}).` });
+      return out;
+    });
+    const s = await DB.accountSettings(db, c.owner_id);
+    let receipt = null;
+    if (b.send_receipt ?? s.send_receipt_on_payment === '1') {
+      const tpl = await db.one("SELECT body FROM templates WHERE name ILIKE 'Recibo%' ORDER BY id LIMIT 1");
+      if (tpl) {
+        const ref = await today();
+        let balance = 0;
+        for (const l of await db.query("SELECT * FROM loans WHERE client_id=$1 AND status='active'", [c.id])) balance += await M.loanBalance(db, l, ref);
+        const last = applied[applied.length - 1];
+        const loan = await db.one('SELECT * FROM loans WHERE id=$1', [last.loan_id]);
+        const inst = await db.one('SELECT * FROM installments WHERE id=$1', [last.installment_id]);
+        const parcelas = applied.map((a) => a.number).join(', ');
+        const body = M.render(tpl.body, await M.buildContext(db, { settings: s, client: c, loan, installment: inst,
+          extra: { valor_pago: F.formatBRL(total - amount), saldo_devedor: F.formatBRL(balance), parcela: applied.length > 1 ? `${parcelas}` : `${last.number}/${loan.installments_count}` } }));
+        receipt = await withLink(await M.dispatch(db, { ownerId: c.owner_id, client: c, loanId: loan.id, installmentId: inst.id, channel: 'whatsapp', kind: 'receipt', body, settings: s }), c.phone);
+      }
+    }
+    res.json({ applied, leftover_cents: amount, receipt });
+  });
+
   api.put('/installments/:id', async (req, res) => {
     const inst = await installmentFor(req, req.params.id);
     if (inst.status !== 'open') throw bad('Só é possível editar parcelas em aberto');
@@ -819,13 +905,36 @@ function createApp(opts = {}) {
     const limit = F.addDays(ref, days);
     const names = await accountNames();
     const list = (await openInstallments(ref, scope(req))).filter((i) => i.due_date <= limit);
-    const out = [];
-    for (const i of list) {
-      const last = await db.one("SELECT created_at, kind, status FROM messages WHERE installment_id=$1 AND direction='out' ORDER BY id DESC LIMIT 1", [i.id]);
-      out.push({ ...i, account_name: names[i.owner_id], last_message: last });
+    const lastByInst = new Map((await db.query(`SELECT DISTINCT ON (installment_id) installment_id, created_at, kind, status FROM messages
+      WHERE direction='out' AND installment_id = ANY($1::int[]) ORDER BY installment_id, id DESC`, [list.map((i) => i.id)])).map((m) => [m.installment_id, m]));
+    const out = list.map((i) => ({ ...i, account_name: names[i.owner_id], last_message: lastByInst.get(i.id) || null }));
+    // Cobrança do dia: um item por cliente com o que vence hoje + atrasos.
+    const groups = new Map();
+    for (const i of out) {
+      if (i.due_date > ref) continue;
+      if (!groups.has(i.client_id)) groups.set(i.client_id, []);
+      groups.get(i.client_id).push(i);
     }
+    const clientIds = [...groups.keys()];
+    const lastByClient = new Map((await db.query(`SELECT DISTINCT ON (client_id) client_id, created_at, kind, status FROM messages
+      WHERE direction='out' AND client_id = ANY($1::int[]) ORDER BY client_id, id DESC`, [clientIds])).map((m) => [m.client_id, m]));
+    const byClient = [...groups.entries()].map(([clientId, items]) => {
+      const pos = dailyPosition(items, ref);
+      const oldest = [...pos.late, ...pos.due][0];
+      return {
+        client_id: clientId, client_name: items[0].client_name, client_phone: items[0].client_phone, owner_id: items[0].owner_id,
+        account_name: names[items[0].owner_id], due_cents: pos.due_cents, late_cents: pos.late_cents, total_cents: pos.total_cents,
+        due_count: pos.due.length, late_count: pos.late.length, max_days_late: pos.max_days_late,
+        first_installment: oldest, installment_ids: items.map((i) => i.id), last_message: lastByClient.get(clientId) || null,
+      };
+    }).sort((a, b) => b.max_days_late - a.max_days_late || b.total_cents - a.total_cents);
+    const pr = [ref];
+    const wr = where(req, 'l.owner_id', pr);
+    const receivedToday = await db.val(`SELECT COALESCE(SUM(p.amount_cents),0)::bigint FROM payments p JOIN loans l ON l.id=p.loan_id WHERE ${wr} AND p.paid_at=$1`, pr);
     res.json({
       today: ref,
+      by_client: byClient,
+      received_today: receivedToday,
       overdue: out.filter((i) => i.situation === 'overdue').sort((a, b) => b.days_late - a.days_late),
       due_today: out.filter((i) => i.situation === 'due_today'),
       upcoming: out.filter((i) => i.situation === 'open'),
@@ -1069,7 +1178,7 @@ function createApp(opts = {}) {
 
   api.delete('/applications/:id', async (req, res) => {
     const a = await applicationFor(req, req.params.id);
-    if (a.status === 'approved') throw bad('Cadastro aprovado não pode ser excluído');
+    if (a.status === 'approved' && a.client_id) throw bad('Cadastro aprovado não pode ser excluído enquanto o cliente existir');
     const files = await db.query('SELECT pathname FROM application_files WHERE application_id=$1', [a.id]);
     await db.query('DELETE FROM applications WHERE id=$1', [a.id]);
     for (const f of files) await storage.remove(f.pathname);
@@ -1167,7 +1276,7 @@ function createApp(opts = {}) {
         break;
       case 'emprestimos.csv': {
         const rows = [];
-        for (const l of await db.query(`SELECT l.*, c.name AS client_name FROM loans l JOIN clients c ON c.id=l.client_id WHERE ${w} ORDER BY l.start_date`, p)) rows.push(await loanWithState(l, ref));
+        rows.push(...await loansWithState(await db.query(`SELECT l.*, c.name AS client_name FROM loans l JOIN clients c ON c.id=l.client_id WHERE ${w} ORDER BY l.start_date`, p), ref));
         out = csv(rows, [acc, ['ID', (r) => r.id], ['Cliente', (r) => r.client_name], ['Data', (r) => F.formatDateBR(r.start_date)], ['Valor emprestado', (r) => money(r.principal_cents)],
           ['Taxa %', (r) => String(r.interest_rate).replace('.', ',')], ['Método', (r) => r.method], ['Frequência', (r) => r.frequency], ['Parcelas', (r) => r.installments_count],
           ['Total', (r) => money(r.total_cents)], ['Pago', (r) => money(r.paid_cents)], ['Saldo', (r) => money(r.balance_cents)], ['Em atraso', (r) => money(r.overdue_cents)], ['Status', (r) => r.status]]);

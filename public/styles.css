@@ -375,3 +375,19 @@ body { -webkit-tap-highlight-color: transparent; }
   .page-head .actions:has(select) .btn { grid-column: 1 / -1; }
 }
 @media (max-width: 860px) { .hide-mobile { display: none !important; } }
+
+/* Cobrança do dia */
+.kpi-link { color: inherit; text-decoration: none !important; display: block; }
+.day-kpis { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.day-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.day-list .card { margin: 0; }
+.day-card { display: flex; flex-direction: column; gap: 10px; border-left: 4px solid var(--primary); }
+.day-card.late { border-left-color: var(--danger); }
+.day-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.day-name { font-weight: 700; font-size: 16px; color: var(--text); }
+.day-total { font-size: 20px; font-weight: 800; }
+.day-lines .summary-row { padding: 4px 0; }
+.day-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.day-actions .btn { width: 100%; }
+.chips-check { display: flex; gap: 18px; flex-wrap: wrap; }
+@media (max-width: 860px) { .day-list { grid-template-columns: 1fr; } .day-kpis { grid-template-columns: 1fr 1fr; } }

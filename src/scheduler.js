@@ -9,30 +9,110 @@ function inWindow(settings) {
 }
 
 /**
- * Executa as regras de cobrança.
- * @param {object} opts { ownerId: só uma conta (null = todas), force: ignora janela de horário, dryRun: só pré-visualiza }
+ * Situação de cobrança de um cliente hoje: parcelas que vencem hoje e em atraso (todas as frequências).
+ * @param rows parcelas abertas já com `loan` carregado (late_fee_percent, late_interest_daily, installments_count)
+ */
+function dailyPosition(rows, today) {
+  const due = [];
+  const late = [];
+  for (const r of rows) {
+    if (r.due_date > today) continue;
+    const st = F.installmentState(r, r, today);
+    if (st.remaining_cents <= 0) continue;
+    (st.situation === 'overdue' ? late : due).push(st);
+  }
+  late.sort((a, b) => (a.due_date < b.due_date ? -1 : 1));
+  const sum = (l) => l.reduce((s, i) => s + i.remaining_cents, 0);
+  return { due, late, due_cents: sum(due), late_cents: sum(late), total_cents: sum(due) + sum(late), max_days_late: late.reduce((m, i) => Math.max(m, i.days_late), 0) };
+}
+
+/** Variáveis do resumo diário ({resumo_hoje}, {total_em_dia}, …). */
+function digestVars(pos) {
+  const lines = [];
+  for (const i of pos.due) lines.push(`Parcela de hoje (${i.number}/${i.installments_count}): ${F.formatBRL(i.remaining_cents)}`);
+  if (pos.late.length) {
+    lines.push(`Em atraso: ${pos.late.length} parcela(s), ${F.formatBRL(pos.late_cents)} com multa e juros (a mais antiga venceu em ${F.formatDateBR(pos.late[0].due_date)})`);
+  }
+  return {
+    resumo_hoje: lines.join('\n'),
+    total_em_dia: F.formatBRL(pos.total_cents),
+    valor_hoje: F.formatBRL(pos.due_cents),
+    qtd_atraso: String(pos.late.length),
+    valor_atraso: F.formatBRL(pos.late_cents),
+    dias_atraso: String(pos.max_days_late),
+  };
+}
+
+/** Monta o texto da cobrança diária de um cliente (ou null se nada vence hoje nem está atrasado). */
+async function buildDigest(db, { client, settings, today, rows, templateBody }) {
+  const pos = dailyPosition(rows, today);
+  if (!pos.total_cents) return null;
+  const first = pos.due[0] || pos.late[0];
+  const loan = await db.one('SELECT * FROM loans WHERE id=$1', [first.loan_id]);
+  const body = M.render(templateBody, await M.buildContext(db, { settings, client, loan, installment: first, extra: digestVars(pos) }));
+  return { body, loanId: loan.id, installmentId: first.id, pos };
+}
+
+async function digestTemplate(db) {
+  return (await db.one("SELECT body FROM templates WHERE name ILIKE 'Cobrança diária%' ORDER BY id LIMIT 1"))?.body
+    || 'Olá {primeiro_nome}!\n\n{resumo_hoje}\n\nTotal para ficar em dia: {total_em_dia}\nPIX: {pix}\n\n{empresa}';
+}
+
+/**
+ * Executa as cobranças automáticas.
+ * - Empréstimos diários (com o resumo diário ligado): UMA mensagem por cliente por dia, com a parcela do dia e os atrasos.
+ * - Demais empréstimos: regras por parcela (lembrete antes, no dia, atraso).
+ * @param {object} opts { ownerId, force (ignora janela/ligado), cron (respeita "não enviar aos domingos"), dryRun }
  */
 async function runAutomations(db, opts = {}) {
   const g = await getSettings(db);
   const summary = { ran_at: new Date().toISOString(), skipped: null, created: 0, sent: 0, pending_manual: 0, failed: 0, preview: [] };
   if (!opts.force && g.automations_enabled !== '1') { summary.skipped = 'Automações desativadas'; return summary; }
+  if (opts.cron && g.automations_enabled !== '1') { summary.skipped = 'Automações desativadas'; return summary; }
   if (!opts.force && !inWindow(g)) { summary.skipped = `Fora da janela de envio (${g.send_window_start}–${g.send_window_end})`; return summary; }
   const today = F.todayIn(g.timezone);
+  if (opts.cron && g.skip_sunday_messages === '1' && F.weekday(today) === 0) { summary.skipped = 'Domingo: cobranças automáticas não são enviadas'; return summary; }
+
   const rules = await db.query('SELECT r.*, t.body AS template_body FROM rules r JOIN templates t ON t.id=r.template_id WHERE r.active');
-  if (!rules.length) return summary;
-  const params = [];
+  const maxBefore = rules.filter((r) => r.trigger === 'before_due').reduce((m, r) => Math.max(m, r.days), 0);
+  const params = [F.addDays(today, maxBefore)];
   let ownerFilter = '';
-  if (opts.ownerId) { params.push(opts.ownerId); ownerFilter = 'AND l.owner_id=$1'; }
+  if (opts.ownerId) { params.push(opts.ownerId); ownerFilter = 'AND l.owner_id=$2'; }
+  // Só o que interessa hoje: vencidas, de hoje e as próximas dentro do maior "lembrete antes".
   const insts = await db.query(`
-    SELECT i.*, l.client_id, l.owner_id FROM installments i
+    SELECT i.*, l.client_id, l.owner_id, l.frequency, l.late_fee_percent, l.late_interest_daily, l.installments_count
+    FROM installments i
     JOIN loans l ON l.id=i.loan_id JOIN clients c ON c.id=l.client_id JOIN users u ON u.id=l.owner_id
-    WHERE i.status='open' AND l.status='active' AND NOT c.archived AND u.active ${ownerFilter}
-    ORDER BY i.due_date`, params);
+    WHERE i.status='open' AND l.status='active' AND NOT c.archived AND u.active AND i.due_date <= $1 ${ownerFilter}
+    ORDER BY i.due_date, i.number`, params);
+  // Mensagens já enviadas (evita repetir) em uma consulta só.
+  const sentKeys = new Set((await db.query("SELECT dedupe_key FROM messages WHERE dedupe_key IS NOT NULL AND created_at > now() - interval '400 days'")).map((r) => r.dedupe_key));
 
   const cache = { s: new Map(), c: new Map(), l: new Map() };
   const memo = async (map, key, fn) => { if (!map.has(key)) map.set(key, await fn()); return map.get(key); };
+  const deliver = async (args, previewLabel) => {
+    if (opts.dryRun) {
+      summary.preview.push({ rule: previewLabel, client: args.client.name, owner_id: args.ownerId, installment_id: args.installmentId, channel: args.channel, body: args.body });
+      return;
+    }
+    const msg = await M.dispatch(db, args);
+    if (!msg) return;
+    sentKeys.add(args.dedupeKey);
+    summary.created++;
+    if (msg.status === 'sent') summary.sent++;
+    else if (msg.status === 'pending_manual') summary.pending_manual++;
+    else if (msg.status === 'failed') summary.failed++;
+  };
+
+  const digestOn = g.daily_digest_enabled === '1';
+  const dailyByClient = new Map();
 
   for (const inst of insts) {
+    if (digestOn && inst.frequency === 'daily') {
+      if (!dailyByClient.has(inst.client_id)) dailyByClient.set(inst.client_id, []);
+      dailyByClient.get(inst.client_id).push(inst);
+      continue;
+    }
     const daysToDue = F.diffDays(today, inst.due_date);
     for (const rule of rules) {
       let key = null;
@@ -47,29 +127,30 @@ async function runAutomations(db, opts = {}) {
           if (!(rule.max_repeats > 0 && k >= rule.max_repeats)) key = `r${rule.id}:i${inst.id}:${k}`;
         }
       }
-      if (!key) continue;
-      if (await db.one('SELECT 1 FROM messages WHERE dedupe_key=$1', [key])) continue;
-
+      if (!key || sentKeys.has(key)) continue;
       const settings = await memo(cache.s, inst.owner_id, () => accountSettings(db, inst.owner_id));
       const client = await memo(cache.c, inst.client_id, () => db.one('SELECT * FROM clients WHERE id=$1', [inst.client_id]));
       const loan = await memo(cache.l, inst.loan_id, () => db.one('SELECT * FROM loans WHERE id=$1', [inst.loan_id]));
       const body = M.render(rule.template_body, await M.buildContext(db, { settings, client, loan, installment: inst }));
       const kind = rule.trigger === 'after_due' ? 'overdue' : rule.trigger === 'on_due' ? 'due' : 'reminder';
-      if (opts.dryRun) {
-        summary.preview.push({ rule: rule.name, client: client.name, owner_id: inst.owner_id, installment_id: inst.id, channel: rule.channel, body });
-        continue;
-      }
-      const msg = await M.dispatch(db, {
-        ownerId: inst.owner_id, client, loanId: loan.id, installmentId: inst.id, ruleId: rule.id, dedupeKey: key, channel: rule.channel, kind, body, settings,
-      });
-      if (!msg) continue;
-      summary.created++;
-      if (msg.status === 'sent') summary.sent++;
-      else if (msg.status === 'pending_manual') summary.pending_manual++;
-      else if (msg.status === 'failed') summary.failed++;
+      await deliver({ ownerId: inst.owner_id, client, loanId: loan.id, installmentId: inst.id, ruleId: rule.id, dedupeKey: key, channel: rule.channel, kind, body, settings }, rule.name);
+    }
+  }
+
+  // Resumo diário: uma mensagem por cliente com empréstimo diário.
+  if (dailyByClient.size) {
+    const tpl = await digestTemplate(db);
+    for (const [clientId, rows] of dailyByClient) {
+      const key = `dg:c${clientId}:${today}`;
+      if (sentKeys.has(key)) continue;
+      const client = await memo(cache.c, clientId, () => db.one('SELECT * FROM clients WHERE id=$1', [clientId]));
+      const settings = await memo(cache.s, rows[0].owner_id, () => accountSettings(db, rows[0].owner_id));
+      const d = await buildDigest(db, { client, settings, today, rows, templateBody: tpl });
+      if (!d) continue;
+      await deliver({ ownerId: rows[0].owner_id, client, loanId: d.loanId, installmentId: d.installmentId, dedupeKey: key, channel: 'whatsapp', kind: 'daily', body: d.body, settings }, 'Cobrança diária');
     }
   }
   return summary;
 }
 
-module.exports = { runAutomations, inWindow };
+module.exports = { runAutomations, inWindow, dailyPosition, buildDigest, digestTemplate, digestVars };

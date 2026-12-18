@@ -250,6 +250,8 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_msg_owner ON messages(owner_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_msg_client ON messages(client_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_msg_status ON messages(status);
+CREATE INDEX IF NOT EXISTS idx_msg_dedupe_recent ON messages(created_at) WHERE dedupe_key IS NOT NULL;
+ALTER TABLE loans ADD COLUMN IF NOT EXISTS skip_days TEXT NOT NULL DEFAULT '';
 `;
 
 const DEFAULT_TEMPLATES = [
@@ -265,6 +267,8 @@ const DEFAULT_TEMPLATES = [
     'Olá {primeiro_nome}! Seu empréstimo de {valor_emprestado} foi liberado. ✅\n\nTotal a pagar: {total_emprestimo} em {qtd_parcelas} parcela(s).\nDatas de cobrança:\n{cronograma}\n\nVocê receberá lembretes antes de cada vencimento.\nChave PIX para pagamento: {pix}\n\n{empresa}'],
   ['Recibo de pagamento',
     'Olá {primeiro_nome}! Confirmamos o recebimento de {valor_pago} referente à parcela {parcela}. Saldo devedor restante: {saldo_devedor}. Obrigado!\n\n{empresa}'],
+  ['Cobrança diária',
+    'Bom dia, {primeiro_nome}! ☀️\n\n{resumo_hoje}\n\nTotal para ficar em dia: *{total_em_dia}*\nChave PIX: {pix}\n\nDepois de pagar, envie o comprovante por aqui. Obrigado!\n{empresa}'],
 ];
 
 const DEFAULT_RULES = [
@@ -305,6 +309,14 @@ const DEFAULT_SETTINGS = {
   msg_needs_changes: 'Olá {primeiro_nome}! Analisamos seu cadastro e precisamos que você reenvie alguns itens:\n{pendencias}\n\nUse o mesmo link: {link}\n\n{empresa}',
   msg_approved: 'Olá {primeiro_nome}! 🎉 Seu cadastro foi aprovado. Em breve entraremos em contato para a liberação do valor.\n\n{empresa}',
   msg_rejected: 'Olá {primeiro_nome}. Após análise, infelizmente não poderemos seguir com seu pedido neste momento.\n\n{empresa}',
+  // Empréstimo diário
+  daily_digest_enabled: '1',      // 1 mensagem por cliente por dia (parcela do dia + atrasos) nos empréstimos diários
+  skip_sunday_messages: '1',      // não enviar cobranças automáticas aos domingos
+  default_frequency: 'daily',
+  default_method: 'flat_total',
+  default_rate: '20',
+  default_installments: '24',
+  default_skip_days: '0',         // dias da semana sem parcela (0 = domingo, 6 = sábado)
 };
 
 // Configurações de cada conta (central e afiliados).
@@ -332,6 +344,11 @@ async function migrate(db) {
       for (const [n, t, d, r, m, ti] of DEFAULT_RULES) {
         await q.query('INSERT INTO rules(name, trigger, days, repeat_every, max_repeats, template_id, channel) VALUES ($1,$2,$3,$4,$5,$6,$7)', [n, t, d, r, m, ids[ti], 'whatsapp']);
       }
+    }
+    // Modelos novos em bancos já existentes (pelo nome).
+    for (const [n, b] of DEFAULT_TEMPLATES) {
+      const [{ e }] = await q.query('SELECT COUNT(*)::int e FROM templates WHERE name=$1', [n]);
+      if (!e) await q.query('INSERT INTO templates(name, body) VALUES ($1,$2)', [n, b]);
     }
     const [{ d }] = await q.query('SELECT COUNT(*)::int d FROM document_types');
     if (d === 0) {

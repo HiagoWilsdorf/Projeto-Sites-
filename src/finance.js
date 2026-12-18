@@ -36,6 +36,39 @@ function diffDays(a, b) {
   return Math.round((Date.UTC(B.y, B.m - 1, B.d) - Date.UTC(A.y, A.m - 1, A.d)) / 86400000);
 }
 
+function weekday(s) {
+  const { y, m, d } = parseDate(s);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0 = domingo … 6 = sábado
+}
+
+/** Normaliza a lista de dias da semana sem cobrança ("0,6" → [0, 6]). Nunca pula a semana inteira. */
+function parseSkipDays(v) {
+  const list = [...new Set(String(v ?? '').split(/[^0-6]+/).filter(Boolean).map(Number))].sort();
+  return list.length >= 7 ? [] : list;
+}
+
+/** Próxima data (a partir de `s`, inclusive) que não cai num dia sem cobrança. */
+function nextBusinessDay(s, skip) {
+  let d = s;
+  for (let i = 0; i < 7 && skip.includes(weekday(d)); i++) d = addDays(d, 1);
+  return d;
+}
+
+/** Datas de vencimento de todas as parcelas. Parcelas diárias pulam os dias da semana em `skip`. */
+function dueDates(firstDue, frequency, count, skip = []) {
+  const out = [];
+  if (frequency === 'daily') {
+    let d = nextBusinessDay(firstDue, skip);
+    for (let i = 0; i < count; i++) {
+      out.push(d);
+      d = nextBusinessDay(addDays(d, 1), skip);
+    }
+    return out;
+  }
+  for (let i = 0; i < count; i++) out.push(dueDateFor(firstDue, frequency, i));
+  return out;
+}
+
 function dueDateFor(firstDue, frequency, index) {
   switch (frequency) {
     case 'monthly': return addMonths(firstDue, index, parseDate(firstDue).d);
@@ -56,7 +89,7 @@ function dueDateFor(firstDue, frequency, index) {
  * @param {string} p.firstDueDate YYYY-MM-DD
  * @param {string} p.frequency
  */
-function buildSchedule({ principalCents, rate, method, count, firstDueDate, frequency }) {
+function buildSchedule({ principalCents, rate, method, count, firstDueDate, frequency, skipDays = [] }) {
   const P = Math.round(principalCents);
   const n = Math.max(1, Math.floor(count));
   const r = Number(rate) / 100;
@@ -64,16 +97,21 @@ function buildSchedule({ principalCents, rate, method, count, firstDueDate, freq
   if (!(r >= 0)) throw new Error('Taxa de juros inválida');
 
   const rows = [];
-  if (method === 'simple') {
-    // Juros simples sobre o principal: total = P * (1 + r*n), parcelas iguais.
-    const totalInterest = Math.round(P * r * n);
-    const base = Math.floor(P / n);
-    const baseI = Math.floor(totalInterest / n);
+  if (method === 'simple' || method === 'flat_total') {
+    // simple: juros por período sobre o principal (total = P * (1 + r*n)).
+    // flat_total: juros sobre o contrato inteiro (total = P * (1 + r)) — comum no empréstimo diário.
+    // Em ambos as parcelas são iguais.
+    const totalInterest = Math.round(method === 'flat_total' ? P * r : P * r * n);
+    // Parcelas iguais e "redondas"; os centavos que sobram ficam na última.
+    const total = P + totalInterest;
+    const each = Math.floor(total / n);
+    let interestLeft = totalInterest;
     for (let i = 0; i < n; i++) {
       const last = i === n - 1;
-      const pc = last ? P - base * (n - 1) : base;
-      const ic = last ? totalInterest - baseI * (n - 1) : baseI;
-      rows.push({ principal: pc, interest: ic });
+      const amount = last ? total - each * (n - 1) : each;
+      const ic = last ? interestLeft : Math.round((totalInterest * amount) / total);
+      interestLeft -= ic;
+      rows.push({ principal: amount - ic, interest: ic });
     }
   } else if (method === 'price') {
     // Tabela Price (juros compostos, parcelas fixas).
@@ -97,9 +135,10 @@ function buildSchedule({ principalCents, rate, method, count, firstDueDate, freq
     throw new Error('Método de cálculo inválido: ' + method);
   }
 
+  const dates = dueDates(firstDueDate, frequency, rows.length, skipDays);
   return rows.map((row, i) => ({
     number: i + 1,
-    due_date: dueDateFor(firstDueDate, frequency, i),
+    due_date: dates[i],
     principal_cents: row.principal,
     interest_cents: row.interest,
     amount_cents: row.principal + row.interest,
@@ -171,6 +210,6 @@ function nowTimeIn(tz) {
 }
 
 module.exports = {
-  addDays, addMonths, diffDays, dueDateFor, buildSchedule, lateCharges,
+  addDays, addMonths, diffDays, dueDateFor, dueDates, weekday, parseSkipDays, nextBusinessDay, buildSchedule, lateCharges,
   installmentState, formatBRL, formatDateBR, todayIn, nowTimeIn,
 };

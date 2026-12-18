@@ -23,7 +23,7 @@ const toCents = (v) => {
 const centsToInput = (c) => (Number(c || 0) / 100).toFixed(2).replace('.', ',');
 const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 
-const METHOD = { simple: 'Juros simples', price: 'Tabela Price (compostos)', interest_only: 'Só juros + principal no final' };
+const METHOD = { flat_total: 'Juros sobre o total do contrato', simple: 'Juros simples por período', price: 'Tabela Price (compostos)', interest_only: 'Só juros + principal no final' };
 const FREQ = { monthly: 'Mensal', biweekly: 'Quinzenal', weekly: 'Semanal', daily: 'Diária' };
 const FREQ_UNIT = { monthly: 'ao mês', biweekly: 'por quinzena', weekly: 'por semana', daily: 'ao dia' };
 const LOAN_STATUS = { active: ['Ativo', 'info'], paid: ['Quitado', 'ok'], canceled: ['Cancelado', ''] };
@@ -191,7 +191,7 @@ function setBadges() {
 async function refreshBadges() {
   try {
     const d = await api('GET', '/dashboard');
-    badges = { cadastros: d.totals.applications_review, cobrancas: d.overdue.length + d.upcoming.filter((u) => u.situation === 'due_today').length, mensagens: d.totals.pending_manual + d.totals.unread_inbound };
+    badges = { cadastros: d.totals.applications_review, cobrancas: d.totals.due_today_clients, mensagens: d.totals.pending_manual + d.totals.unread_inbound };
     setBadges();
   } catch { /* ignore */ }
 }
@@ -459,7 +459,9 @@ async function pageDashboard(main) {
     ${t.backup !== undefined && (!t.backup || !t.backup.ok || Date.now() - new Date(t.backup.at).getTime() > 36 * 3600000) ? `<div class="card wa-banner danger"><div><strong>${!t.backup ? 'Nenhum backup feito ainda.' : !t.backup.ok ? 'O último backup falhou.' : 'O backup diário está atrasado.'}</strong>
       <div class="small muted">${t.backup?.error ? esc(t.backup.error) : 'Os dados precisam de cópia de segurança diária.'}</div></div><a class="btn" href="#/config">Ver backups</a></div>` : ''}
     <div class="kpis">
-      <div class="kpi primary"><div class="label">A receber</div><div class="value">${brl(t.receivable)}</div><div class="sub">${t.active_loans} empréstimo(s) ativo(s)</div></div>
+      <a class="kpi primary kpi-link" href="#/cobrancas"><div class="label">A cobrar hoje</div><div class="value">${brl(t.to_collect_today)}</div><div class="sub">${t.due_today_clients} cliente(s) · hoje + atrasadas</div></a>
+      <div class="kpi ok"><div class="label">Recebido hoje</div><div class="value">${brl(t.received_today)}</div><div class="sub">no mês: ${brl(t.received_month)}</div></div>
+      <div class="kpi"><div class="label">A receber</div><div class="value">${brl(t.receivable)}</div><div class="sub">${t.active_loans} empréstimo(s) ativo(s)</div></div>
       <div class="kpi"><div class="label">Capital na rua</div><div class="value">${brl(t.principal_out)}</div><div class="sub">principal ainda não recuperado</div></div>
       <div class="kpi danger"><div class="label">Em atraso</div><div class="value">${brl(t.overdue)}</div><div class="sub">${t.overdue_clients} cliente(s) · ${pct(t.delinquency_rate)} da carteira</div></div>
       <div class="kpi ok"><div class="label">Recebido no mês</div><div class="value">${brl(t.received_month)}</div><div class="sub">total: ${brl(t.received_total)}</div></div>
@@ -510,22 +512,104 @@ async function renderWaStatus(el) {
 
 // ---------- Cobranças ----------
 async function pageCollections(main, query) {
+  const tab = query?.get?.('aba') || 'hoje';
   const days = Number(query?.get?.('dias')) || 7;
   const d = await api('GET', `/collections?days=${days}`);
-  const all = [...d.overdue, ...d.due_today, ...d.upcoming];
-  const section = (title, items, empty) => `<div class="card"><h2>${title} <span class="badge">${items.length}</span>
-    <span class="muted small" style="font-weight:400;margin-left:6px">${brl(items.reduce((s, i) => s + i.remaining_cents, 0))}</span></h2>
-    ${items.length ? `<div class="table-wrap"><table><thead><tr><th>Cliente${showAccountCol() ? ' / conta' : ''}</th><th>Empréstimo</th><th>Vencimento</th><th class="right">Parcela</th><th class="right">Devido</th><th>Situação</th><th></th></tr></thead>
-    <tbody>${items.map((i) => installmentRow(i, { showClient: true })).join('')}</tbody></table></div>` : `<div class="empty">${empty}</div>`}</div>`;
-  main.innerHTML = `<div class="page-head"><div><h1>Cobranças</h1><div class="muted small">Agenda de recebimentos e atrasos</div></div>
-    <div class="actions"><select id="days" class="btn">${[7, 15, 30, 60].map((n) => `<option value="${n}" ${n === days ? 'selected' : ''}>Próximos ${n} dias</option>`).join('')}</select>
-    <button class="btn" id="run-auto">▶ Executar automações agora</button></div></div>
-    ${section('🔴 Em atraso', d.overdue, 'Nenhuma parcela em atraso')}
-    ${section('🟡 Vencem hoje', d.due_today, 'Nenhum vencimento hoje')}
-    ${section('🟢 Próximos vencimentos', d.upcoming, 'Nada no período')}`;
-  $('#days').onchange = (e) => go(`/cobrancas?dias=${e.target.value}`);
-  $('#run-auto').onclick = (e) => runAutomationsUI(e.target, () => pageCollections(main, query));
-  bindInstallmentActions(main, all, () => pageCollections(main, query));
+  const reload = () => pageCollections(main, query);
+  const tabs = `<div class="tabs"><button data-tab="hoje" class="${tab === 'hoje' ? 'active' : ''}">Cobrança do dia <span class="badge">${d.by_client.length}</span></button>
+    <button data-tab="parcelas" class="${tab === 'parcelas' ? 'active' : ''}">Todas as parcelas</button></div>`;
+  const head = `<div class="page-head"><div><h1>Cobranças</h1><div class="muted small">Hoje, ${dateBR(d.today)}</div></div>
+    <div class="actions">${tab === 'parcelas' ? `<select id="days" class="btn">${[7, 15, 30, 60].map((n) => `<option value="${n}" ${n === days ? 'selected' : ''}>Próximos ${n} dias</option>`).join('')}</select>` : ''}
+    <button class="btn" id="run-auto">▶ Executar automações agora</button></div></div>`;
+  if (tab === 'hoje') {
+    const totalDay = d.by_client.reduce((sum, g) => sum + g.total_cents, 0);
+    main.innerHTML = `${head}${tabs}
+      <div class="kpis day-kpis">
+        <div class="kpi primary"><div class="label">A cobrar hoje</div><div class="value">${brl(totalDay)}</div><div class="sub">${d.by_client.length} cliente(s) · parcelas de hoje + atrasadas</div></div>
+        <div class="kpi ok"><div class="label">Recebido hoje</div><div class="value">${brl(d.received_today)}</div></div>
+      </div>
+      ${d.by_client.length ? `<div class="day-list">${d.by_client.map((g) => `<div class="card day-card ${g.late_count ? 'late' : ''}">
+        <div class="day-top"><div class="main"><a class="day-name" href="#/clientes/${g.client_id}">${esc(g.client_name)}</a>
+          <div class="small muted">${esc(g.client_phone || 'sem telefone')}${showAccountCol() ? ` · ${esc(g.account_name || '')}` : ''}</div></div>
+          <div class="right"><div class="day-total num">${brl(g.total_cents)}</div><div class="small muted">para ficar em dia</div></div></div>
+        <div class="day-lines">
+          ${g.due_count ? `<div class="summary-row"><span>Parcela de hoje${g.due_count > 1 ? `s (${g.due_count})` : ''}</span><strong class="num">${brl(g.due_cents)}</strong></div>` : ''}
+          ${g.late_count ? `<div class="summary-row"><span><span class="badge danger">${g.late_count} em atraso · ${g.max_days_late}d</span></span><strong class="num" style="color:var(--danger)">${brl(g.late_cents)}</strong></div>` : ''}
+          ${g.last_message ? `<div class="small muted">Último aviso: ${dateTimeBR(g.last_message.created_at)}</div>` : ''}
+        </div>
+        <div class="btn-row day-actions"><button class="btn wa" data-charge-day="${g.client_id}">Cobrar</button><button class="btn primary" data-pay-day="${g.client_id}">Receber</button></div>
+      </div>`).join('')}</div>` : '<div class="card empty">Nenhuma cobrança para hoje. Tudo em dia! 🎉</div>'}`;
+    for (const b of $$('[data-charge-day]', main)) b.onclick = () => guard(async () => {
+      const prev = await api('POST', `/clients/${b.dataset.chargeDay}/daily-charge`, { preview: true });
+      modal('Cobrança do dia', `<div class="card pre small" style="box-shadow:none;background:var(--surface-2)">${esc(prev.body)}</div>
+        <div class="modal-foot"><button class="btn" data-cancel>Cancelar</button><button class="btn wa" data-send>Enviar no WhatsApp</button></div>`, {
+        onMount: (m, close) => {
+          m.querySelector('[data-cancel]').onclick = close;
+          m.querySelector('[data-send]').onclick = (e) => guard(async () => {
+            const msg = await api('POST', `/clients/${b.dataset.chargeDay}/daily-charge`, {});
+            close();
+            if (msg.status === 'pending_manual' && msg.wa_link) { openWa(msg.wa_link); await api('POST', `/messages/${msg.id}/mark-sent`); }
+            else if (msg.status === 'failed') toast('Não enviado: ' + msg.error, 'error');
+            else toast('Cobrança enviada');
+            reload();
+          }, e.target);
+        },
+      });
+    }, b);
+    for (const b of $$('[data-pay-day]', main)) b.onclick = () => payDayDialog(d.by_client.find((g) => g.client_id == b.dataset.payDay), reload);
+  } else {
+    const all = [...d.overdue, ...d.due_today, ...d.upcoming];
+    const section = (title, items, empty) => `<div class="card"><h2>${title} <span class="badge">${items.length}</span>
+      <span class="muted small" style="font-weight:400;margin-left:6px">${brl(items.reduce((sum, i) => sum + i.remaining_cents, 0))}</span></h2>
+      ${items.length ? `<div class="table-wrap"><table><thead><tr><th>Cliente${showAccountCol() ? ' / conta' : ''}</th><th>Empréstimo</th><th>Vencimento</th><th class="right">Parcela</th><th class="right">Devido</th><th>Situação</th><th></th></tr></thead>
+      <tbody>${items.map((i) => installmentRow(i, { showClient: true })).join('')}</tbody></table></div>` : `<div class="empty">${empty}</div>`}</div>`;
+    main.innerHTML = `${head}${tabs}
+      ${section('🔴 Em atraso', d.overdue, 'Nenhuma parcela em atraso')}
+      ${section('🟡 Vencem hoje', d.due_today, 'Nenhum vencimento hoje')}
+      ${section('🟢 Próximos vencimentos', d.upcoming, 'Nada no período')}`;
+    $('#days').onchange = (e) => go(`/cobrancas?aba=parcelas&dias=${e.target.value}`);
+    bindInstallmentActions(main, all, reload);
+  }
+  for (const b of $$('[data-tab]', main)) b.onclick = () => go(`/cobrancas?aba=${b.dataset.tab}`);
+  $('#run-auto').onclick = (e) => runAutomationsUI(e.target, reload);
+}
+
+function payDayDialog(g, onDone) {
+  modal(`Receber — ${g.client_name}`, `<form>
+    <div class="card" style="background:var(--surface-2);box-shadow:none;margin-bottom:14px">
+      ${g.due_cents ? `<div class="summary-row"><span>Parcela(s) de hoje</span><strong class="num">${brl(g.due_cents)}</strong></div>` : ''}
+      ${g.late_cents ? `<div class="summary-row"><span>${g.late_count} em atraso (com multa e juros)</span><strong class="num">${brl(g.late_cents)}</strong></div>` : ''}
+      <div class="summary-row"><span>Total para ficar em dia</span><strong class="num">${brl(g.total_cents)}</strong></div>
+    </div>
+    <div class="form-grid">
+      <div class="field"><label>Valor recebido (R$)</label><input name="amount" inputmode="decimal" value="${centsToInput(g.total_cents)}" required></div>
+      <div class="field"><label>Data</label><input type="date" name="paid_at" value="${todayISO()}" required></div>
+      <div class="field"><label>Forma</label><select name="method"><option value="pix">PIX</option><option value="dinheiro">Dinheiro</option><option value="transferencia">Transferência</option><option value="outro">Outro</option></select></div>
+      <div class="field"><label>Observação</label><input name="notes"></div>
+    </div>
+    <p class="small muted">O valor quita primeiro as parcelas mais antigas, depois a de hoje. Se sobrar, adianta as próximas.</p>
+    ${g.late_count ? '<label class="check"><input type="checkbox" name="waive_penalty"> Isentar multa e juros dos atrasos</label>' : ''}
+    <label class="check"><input type="checkbox" name="send_receipt" checked> Enviar recibo no WhatsApp</label>
+    <div class="modal-foot"><button type="button" class="btn" data-cancel>Cancelar</button><button class="btn primary">Confirmar recebimento</button></div>
+  </form>`, {
+    onMount: (m, close) => {
+      m.querySelector('[data-cancel]').onclick = close;
+      m.querySelector('form').onsubmit = (e) => {
+        e.preventDefault();
+        const f = formData(e.target);
+        guard(async () => {
+          const r = await api('POST', `/clients/${g.client_id}/pay-day`, { amount_cents: toCents(f.amount), paid_at: f.paid_at, method: f.method, notes: f.notes, waive_penalty: !!f.waive_penalty, send_receipt: f.send_receipt });
+          close();
+          toast(`Recebido: ${r.applied.length} parcela(s) abatida(s)${r.leftover_cents ? ` — sobra de ${brl(r.leftover_cents)} não aplicada` : ''}`);
+          if (r.receipt?.status === 'pending_manual' && r.receipt.wa_link && await confirmDialog('Abrir o WhatsApp para enviar o recibo?', 'Abrir WhatsApp')) {
+            openWa(r.receipt.wa_link); await api('POST', `/messages/${r.receipt.id}/mark-sent`);
+          } else if (r.receipt?.status === 'failed') toast('Recibo não enviado: ' + r.receipt.error, 'error');
+          refreshBadges();
+          onDone?.();
+        }, e.submitter);
+      };
+    },
+  });
 }
 
 async function runAutomationsUI(btn, after) {
@@ -734,10 +818,13 @@ async function pageNewLoan(main, query) {
         <div class="form-grid">
         <div class="field"><label>Valor emprestado (R$) *</label><input name="principal" inputmode="decimal" placeholder="1.000,00" value="${preValue ? centsToInput(preValue) : ''}" required></div>
         <div class="field"><label>Data do empréstimo</label><input type="date" name="start_date" value="${today}"></div>
-        <div class="field"><label>Frequência das parcelas</label><select name="frequency">${Object.entries(FREQ).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
-        <div class="field"><label>Nº de parcelas</label><input type="number" name="installments_count" min="1" max="600" value="${Number(query?.get?.('parcelas')) || 1}"></div>
-        <div class="field"><label>Juros (% <span id="unit">ao mês</span>)</label><input name="interest_rate" inputmode="decimal" value="10"></div>
-        <div class="field"><label>Cálculo</label><select name="method">${Object.entries(METHOD).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+        <div class="field"><label>Frequência das parcelas</label><select name="frequency">${Object.entries(FREQ).map(([k, v]) => `<option value="${k}" ${k === (settings.default_frequency || 'daily') ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <div class="field"><label>Nº de parcelas</label><input type="number" name="installments_count" min="1" max="600" value="${Number(query?.get?.('parcelas')) || Number(settings.default_installments) || 1}"></div>
+        <div class="field"><label>Cálculo</label><select name="method">${Object.entries(METHOD).map(([k, v]) => `<option value="${k}" ${k === (settings.default_method || 'flat_total') ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <div class="field"><label>Juros (<span id="unit">% sobre o contrato</span>)</label><input name="interest_rate" inputmode="decimal" value="${esc(String(settings.default_rate || '20').replace('.', ','))}"></div>
+        <div class="field full" id="skip-box"><label>Dias sem parcela (empréstimo diário)</label>
+          <div class="chips-check"><label class="check"><input type="checkbox" name="skip_sun" ${String(settings.default_skip_days ?? '0').split(',').includes('0') ? 'checked' : ''}> Não cobrar aos domingos</label>
+          <label class="check"><input type="checkbox" name="skip_sat" ${String(settings.default_skip_days ?? '').split(',').includes('6') ? 'checked' : ''}> Não cobrar aos sábados</label></div></div>
         <div class="field"><label>1º vencimento</label><input type="date" name="first_due_date"><div class="hint">Em branco = um período após a data do empréstimo</div></div>
         <div class="field"></div>
         <div class="field"><label>Multa por atraso (%)</label><input name="late_fee_percent" inputmode="decimal" value="${esc(settings.default_late_fee_percent)}"></div>
@@ -751,13 +838,16 @@ async function pageNewLoan(main, query) {
   const form = $('#loan-form');
   const payload = () => {
     const f = formData(form);
-    return { ...f, principal_cents: toCents(f.principal), interest_rate: Number(String(f.interest_rate).replace(',', '.')) || 0,
+    const skip = [f.skip_sun ? '0' : '', f.skip_sat ? '6' : ''].filter(Boolean).join(',');
+    delete f.skip_sun; delete f.skip_sat;
+    return { ...f, skip_days: skip, principal_cents: toCents(f.principal), interest_rate: Number(String(f.interest_rate).replace(',', '.')) || 0,
       late_fee_percent: String(f.late_fee_percent).replace(',', '.'), late_interest_daily: String(f.late_interest_daily).replace(',', '.') };
   };
   let timer;
   const simulate = () => {
     clearTimeout(timer);
-    $('#unit').textContent = FREQ_UNIT[form.frequency.value];
+    $('#unit').textContent = form.method.value === 'flat_total' ? '% sobre o contrato' : `% ${FREQ_UNIT[form.frequency.value]}`;
+    $('#skip-box').hidden = form.frequency.value !== 'daily';
     timer = setTimeout(async () => {
       const p = payload();
       if (!(p.principal_cents > 0) || !$('#sim')) return;
@@ -767,6 +857,8 @@ async function pageNewLoan(main, query) {
         $('#sim').innerHTML = `<h2>Simulação</h2>
           <div class="summary-row"><span>Valor emprestado</span><strong class="num">${brl(p.principal_cents)}</strong></div>
           <div class="summary-row"><span>Juros totais</span><strong class="num">${brl(s.interest_cents)}</strong></div>
+          <div class="summary-row"><span>Parcelas</span><strong class="num">${s.installments.length} × ${brl(s.installments[0]?.amount_cents)}</strong></div>
+          <div class="summary-row"><span>Primeira / última</span><strong class="num">${dateBR(s.first_due_date)} → ${dateBR(s.last_due_date)}</strong></div>
           <div class="summary-row"><span>Total a receber</span><strong class="num" style="color:var(--primary)">${brl(s.total_cents)}</strong></div>
           <div class="table-wrap" style="margin-top:10px;max-height:420px;overflow:auto"><table class="compact"><thead><tr><th>#</th><th>Vencimento</th><th class="right">Juros</th><th class="right">Amortização</th><th class="right">Parcela</th></tr></thead>
           <tbody>${s.installments.map((r) => `<tr><td>${r.number}</td><td>${dateBR(r.due_date)}</td><td class="num right">${brl(r.interest_cents)}</td><td class="num right">${brl(r.principal_cents)}</td><td class="num right"><strong>${brl(r.amount_cents)}</strong></td></tr>`).join('')}</tbody></table></div>`;
@@ -784,7 +876,7 @@ async function pageNewLoan(main, query) {
   };
   for (const b of $$('[data-mode]', form)) b.onclick = () => setMode(b.dataset.mode);
   setMode(mode);
-  if (preValue) simulate();
+  simulate();
   form.onsubmit = (e) => {
     e.preventDefault();
     guard(async () => {
@@ -842,6 +934,7 @@ async function pageLoan(main, id) {
         <div class="summary-row"><span class="muted">Multa por atraso</span><span>${String(l.late_fee_percent).replace('.', ',')}%</span></div>
         <div class="summary-row"><span class="muted">Juros de mora</span><span>${String(l.late_interest_daily).replace('.', ',')}% ao dia</span></div>
         <div class="summary-row"><span class="muted">1º vencimento</span><span>${dateBR(l.first_due_date)}</span></div>
+        ${l.frequency === 'daily' ? `<div class="summary-row"><span class="muted">Dias sem parcela</span><span>${{ '': 'nenhum', '0': 'domingos', '0,6': 'sábados e domingos', '6': 'sábados' }[l.skip_days || ''] || l.skip_days}</span></div>` : ''}
         ${l.notes ? `<div class="pre small" style="margin-top:8px">${esc(l.notes)}</div>` : ''}
       </div>
     </div>`;
@@ -1240,7 +1333,7 @@ function pageMore(main) {
 }
 
 // ---------- Configurações ----------
-const BOOL_SETTINGS = ['automations_enabled', 'send_receipt_on_payment', 'send_release_message', 'bot_enabled', 'bot_new_contact'];
+const BOOL_SETTINGS = ['automations_enabled', 'send_receipt_on_payment', 'send_release_message', 'bot_enabled', 'bot_new_contact', 'daily_digest_enabled', 'skip_sunday_messages'];
 
 async function pageSettings(main, query) {
   const target = isAdmin() ? (query?.get?.('conta') || getScope() || ME.id) : ME.id;
@@ -1305,6 +1398,20 @@ async function pageSettings(main, query) {
         <label class="check"><input type="checkbox" name="send_release_message" ${g.send_release_message === '1' ? 'checked' : ''}> Ao liberar um empréstimo, enviar a confirmação com as datas de cobrança</label>
         <label class="check"><input type="checkbox" name="send_receipt_on_payment" ${g.send_receipt_on_payment === '1' ? 'checked' : ''}> Enviar recibo ao registrar pagamento</label></div>
     </div></div>
+    <div class="card"><h2>Empréstimo diário</h2>
+      <label class="check"><input type="checkbox" name="daily_digest_enabled" ${g.daily_digest_enabled === '1' ? 'checked' : ''}> Uma mensagem por dia para cada cliente (parcela do dia + atrasos), em vez de uma por parcela</label>
+      <label class="check"><input type="checkbox" name="skip_sunday_messages" ${g.skip_sunday_messages === '1' ? 'checked' : ''}> Não enviar cobranças automáticas aos domingos</label>
+      <p class="small muted">O texto da mensagem diária é o modelo "Cobrança diária", em Automações.</p>
+      <h3 style="margin:16px 0 8px">Padrões do novo empréstimo</h3>
+      <div class="form-grid">
+        <div class="field"><label>Frequência</label><select name="default_frequency">${Object.entries(FREQ).map(([k, v]) => `<option value="${k}" ${k === g.default_frequency ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <div class="field"><label>Cálculo</label><select name="default_method">${Object.entries(METHOD).map(([k, v]) => `<option value="${k}" ${k === g.default_method ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <div class="field"><label>Juros (%)</label><input name="default_rate" inputmode="decimal" value="${esc(g.default_rate)}"></div>
+        <div class="field"><label>Nº de parcelas</label><input type="number" min="1" name="default_installments" value="${esc(g.default_installments)}"></div>
+        <div class="field full"><label>Dias sem parcela</label><select name="default_skip_days">
+          ${[['0', 'Não cobrar aos domingos'], ['0,6', 'Não cobrar aos sábados e domingos'], ['', 'Cobrar todos os dias']].map(([v, l]) => `<option value="${v}" ${v === (g.default_skip_days ?? '') ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      </div>
+    </div>
     <div class="card"><h2>Bot do WhatsApp</h2>
       <label class="check"><input type="checkbox" name="bot_enabled" ${g.bot_enabled === '1' ? 'checked' : ''}> Ativar respostas automáticas</label>
       <label class="check"><input type="checkbox" name="bot_new_contact" ${g.bot_new_contact === '1' ? 'checked' : ''}> Novo contato recebe o link de cadastro</label>
@@ -1373,7 +1480,7 @@ async function pageSettings(main, query) {
       e.preventDefault();
       const f = formData(e.target);
       for (const k of BOOL_SETTINGS) f[k] = f[k] ? '1' : '0';
-      for (const k of ['default_late_fee_percent', 'default_late_interest_daily']) f[k] = String(f[k]).replace(',', '.');
+      for (const k of ['default_late_fee_percent', 'default_late_interest_daily', 'default_rate']) f[k] = String(f[k]).replace(',', '.');
       guard(async () => { await api('PUT', '/settings', f); toast('Configurações do sistema salvas'); SYSTEM_NAME = f.system_name; $('#brand-name').textContent = f.system_name; }, e.submitter);
     };
     const renderDocs = async () => {

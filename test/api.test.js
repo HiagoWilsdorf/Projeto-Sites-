@@ -332,3 +332,66 @@ test('backup diário criptografado: gera, copia documentos e restaura tudo', asy
     server.close(); await db.close();
   }
 });
+
+test('empréstimo diário: parcelas sem domingo, 1 cobrança por cliente por dia, cobrança do dia agrupada', async () => {
+  const t = await setup();
+  try {
+    const admin = t.browser();
+    await admin('POST', '/api/auth/setup', { name: 'Central', email: 'c@x.com', password: 'segredo1' });
+    const today = F.todayIn('America/Sao_Paulo');
+    // Começou há 10 dias: várias parcelas diárias em atraso + a de hoje.
+    const start = F.addDays(today, -10);
+    const l = await admin('POST', '/api/loans', {
+      new_client: { name: 'Diarista', phone: '11911112222' }, principal_cents: 100000, interest_rate: 20, method: 'flat_total',
+      frequency: 'daily', installments_count: 24, start_date: start, skip_days: '0', send_confirmation: false,
+    });
+    assert.strictEqual(l.status, 201, JSON.stringify(l.data));
+    assert.strictEqual(l.data.total_cents, 120000); // 20% sobre o contrato
+    assert.ok(l.data.installments.every((i) => i.amount_cents === 5000));
+    assert.ok(l.data.installments.every((i) => F.weekday(i.due_date) !== 0), 'nenhuma parcela no domingo');
+    assert.strictEqual(l.data.skip_days, '0');
+
+    // Segundo empréstimo diário do mesmo cliente: continua 1 mensagem por dia para ele
+    await admin('POST', '/api/loans', { client_id: l.data.client_id, principal_cents: 20000, interest_rate: 10, method: 'flat_total', frequency: 'daily', installments_count: 10, start_date: start, send_confirmation: false });
+
+    const run1 = await runAutomations(t.db, { force: true });
+    assert.strictEqual(run1.created, 1, JSON.stringify(run1));
+    const msgs = (await admin('GET', '/api/messages?status=pending_manual')).data;
+    assert.strictEqual(msgs.length, 1);
+    assert.ok(msgs[0].body.includes('Em atraso') && msgs[0].body.includes('Total para ficar em dia'), msgs[0].body);
+    assert.strictEqual((await runAutomations(t.db, { force: true })).created, 0, 'não repete no mesmo dia');
+
+    // Cobrança do dia agrupada por cliente
+    const col = (await admin('GET', '/api/collections')).data;
+    assert.strictEqual(col.by_client.length, 1);
+    const g = col.by_client[0];
+    assert.ok(g.late_count >= 5 && g.total_cents > g.late_cents - 1);
+
+    // Botão Cobrar (manual) gera o mesmo resumo
+    const prev = await admin('POST', `/api/clients/${l.data.client_id}/daily-charge`, { preview: true });
+    assert.ok(prev.data.body.includes('Bom dia'));
+
+    // Receber o total do dia quita todos os atrasos e a de hoje (abate em sequência)
+    const pay = await admin('POST', `/api/clients/${l.data.client_id}/pay-day`, { amount_cents: g.total_cents, send_receipt: false });
+    assert.strictEqual(pay.status, 200, JSON.stringify(pay.data));
+    const after = (await admin('GET', '/api/collections')).data;
+    assert.strictEqual(after.by_client.length, 0);
+    assert.strictEqual(after.received_today, g.total_cents);
+    const dash = (await admin('GET', '/api/dashboard')).data.totals;
+    assert.strictEqual(dash.received_today, g.total_cents);
+    assert.strictEqual(dash.to_collect_today, 0);
+  } finally { await t.close(); }
+});
+
+test('cron não envia cobranças aos domingos', async () => {
+  const sched = require('../src/scheduler');
+  const realToday = F.todayIn;
+  const db = await connect({ url: '', dir: '' });
+  try {
+    F.todayIn = () => '2026-12-20'; // domingo
+    const r = await sched.runAutomations(db, { force: true, cron: true });
+    assert.ok(/Domingo/.test(r.skipped || ''), JSON.stringify(r));
+    F.todayIn = () => '2026-12-21'; // segunda
+    assert.strictEqual((await sched.runAutomations(db, { force: true, cron: true })).skipped, null);
+  } finally { F.todayIn = realToday; await db.close(); }
+});

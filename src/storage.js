@@ -6,7 +6,7 @@ const { Readable } = require('node:stream');
 
 const LIMITS = {
   image: { types: ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'], max: 15 * 1024 * 1024 },
-  video: { types: ['video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp', 'video/x-matroska'], max: 200 * 1024 * 1024 },
+  video: { types: ['video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp', 'video/x-matroska'], max: 60 * 1024 * 1024 }, // ~30 s de vídeo de celular
   file: { types: ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'], max: 20 * 1024 * 1024 },
 };
 
