@@ -127,6 +127,25 @@ function createApp(opts = {}) {
     res.status(r.ok ? 200 : 500).json(r);
   });
 
+  /** Planos prontos com o valor da parcela já calculado pelas regras atuais. */
+  async function loanPlans() {
+    const g = await DB.getSettings(db);
+    let list = [];
+    try { list = JSON.parse(g.loan_plans || '[]'); } catch { list = []; }
+    const out = [];
+    for (const p of Array.isArray(list) ? list : []) {
+      const principal = int(p.principal_cents);
+      const count = int(p.count);
+      if (!(principal > 0 && count > 0 && count <= 600)) continue;
+      const rows = F.buildSchedule({ principalCents: principal, rate: Number(g.default_rate) || 0, method: g.default_method || 'flat_total', count,
+        firstDueDate: '2026-01-05', frequency: g.default_frequency || 'daily', roundUp: g.round_installments === '1' });
+      const total = rows.reduce((sum, r) => sum + r.amount_cents, 0);
+      out.push({ principal_cents: principal, count, installment_cents: rows[0].amount_cents, total_cents: total,
+        frequency: g.default_frequency || 'daily', label: `${F.formatBRL(principal)} em ${count}× de ${F.formatBRL(rows[0].amount_cents)}` });
+    }
+    return out;
+  }
+
   // ===================== Cadastro público (link enviado ao cliente) =====================
   const pub = express.Router();
   app.use('/api/public', pub);
@@ -147,7 +166,7 @@ function createApp(opts = {}) {
         occupation: a.occupation, income_cents: a.income_cents, requested_cents: a.requested_cents, requested_installments: a.requested_installments, client_notes: a.client_notes,
       },
       review_notes: a.status === 'needs_changes' ? a.review_notes : null,
-      document_types: types, files,
+      document_types: types, files, plans: await loanPlans(),
       limits: Object.fromEntries(Object.entries(LIMITS).map(([k, v]) => [k, { types: v.types, max: v.max }])),
     };
   }
@@ -394,6 +413,7 @@ function createApp(opts = {}) {
 
   // ---------- Configurações gerais (somente central) ----------
   api.get('/settings', async (req, res) => res.json(await DB.getSettings(db)));
+  api.get('/plans', async (req, res) => res.json(await loanPlans()));
   api.put('/settings', async (req, res) => {
     adminOnly(req);
     const b = {};
@@ -652,10 +672,12 @@ function createApp(opts = {}) {
       : frequency === 'monthly' ? F.addMonths(start, 1) : F.addDays(start, { biweekly: 14, weekly: 7, daily: 1 }[frequency]);
     if (frequency === 'daily') firstDue = F.nextBusinessDay(firstDue, skipDays);
     const num = (v, d) => (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : Number(d));
-    return { principal, rate, method, frequency, count, start, firstDue, skipDays,
+    const roundUp = ['simple', 'flat_total'].includes(method)
+      && (b.round_up !== undefined ? !(b.round_up === false || b.round_up === 0 || b.round_up === 'false' || b.round_up === '0' || b.round_up === '') : g.round_installments === '1');
+    return { principal, rate, method, frequency, count, start, firstDue, skipDays, roundUp,
       lateFee: num(b.late_fee_percent, g.default_late_fee_percent), lateDaily: num(b.late_interest_daily, g.default_late_interest_daily), notes: str(b.notes, 4000) };
   }
-  const schedule = (inp) => F.buildSchedule({ principalCents: inp.principal, rate: inp.rate, method: inp.method, count: inp.count, firstDueDate: inp.firstDue, frequency: inp.frequency, skipDays: inp.skipDays });
+  const schedule = (inp) => F.buildSchedule({ principalCents: inp.principal, rate: inp.rate, method: inp.method, count: inp.count, firstDueDate: inp.firstDue, frequency: inp.frequency, skipDays: inp.skipDays, roundUp: inp.roundUp });
 
   api.post('/loans/simulate', async (req, res) => {
     const inp = await loanInput(req.body || {});

@@ -314,8 +314,11 @@ const DEFAULT_SETTINGS = {
   skip_sunday_messages: '1',      // não enviar cobranças automáticas aos domingos
   default_frequency: 'daily',
   default_method: 'flat_total',
-  default_rate: '20',
-  default_installments: '24',
+  default_rate: '35',
+  default_installments: '10',
+  round_installments: '1',        // parcela arredondada para cima em reais inteiros
+  // Planos prontos (valor emprestado em centavos e nº de parcelas); juros, cálculo e frequência vêm dos padrões.
+  loan_plans: '[{"principal_cents":50000,"count":10},{"principal_cents":50000,"count":20}]',
   default_skip_days: '0',         // dias da semana sem parcela (0 = domingo, 6 = sábado)
 };
 

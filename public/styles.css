@@ -391,3 +391,10 @@ body { -webkit-tap-highlight-color: transparent; }
 .day-actions .btn { width: 100%; }
 .chips-check { display: flex; gap: 18px; flex-wrap: wrap; }
 @media (max-width: 860px) { .day-list { grid-template-columns: 1fr; } .day-kpis { grid-template-columns: 1fr 1fr; } }
+
+/* Planos de empréstimo */
+.plan-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 0 0 12px; min-width: 0; }
+.plan-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: inherit; cursor: pointer; font: inherit; text-align: left; min-width: 0; }
+.plan-chip strong { font-size: 1.05rem; }
+.plan-chip span { font-size: .85rem; opacity: .8; }
+.plan-chip.active { border-color: var(--primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 25%, transparent); }

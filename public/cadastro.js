@@ -55,6 +55,7 @@ async function startPage() {
   $('#start').onsubmit = async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
+    if ('plan' in f) { const [c, n] = String(f.plan).split('|'); f.requested = c ? Number(c) / 100 : ''; f.requested_installments = n || 0; delete f.plan; }
     e.submitter.disabled = true;
     try {
       const r = await api('POST', `/signup/${encodeURIComponent(slug)}`, f);
@@ -97,8 +98,10 @@ function render() {
         <div class="field full"><label>Endereço completo</label><input name="address" value="${esc(d.address)}" autocomplete="street-address" placeholder="Rua, número, bairro, cidade"></div>
         <div class="field"><label>Profissão / trabalho</label><input name="occupation" value="${esc(d.occupation)}"></div>
         <div class="field"><label>Renda mensal (R$)</label><input name="income" value="${brlInput(d.income_cents)}" inputmode="decimal"></div>
-        <div class="field"><label>Valor desejado (R$)</label><input name="requested" value="${brlInput(d.requested_cents)}" inputmode="decimal"></div>
-        <div class="field"><label>Em quantas parcelas?</label><input type="number" min="0" max="60" name="requested_installments" value="${d.requested_installments || ''}"></div>
+        ${(s.plans || []).length ? `<div class="field full"><label>Plano desejado</label><select name="plan"><option value="">Selecione…</option>
+          ${s.plans.map((p) => `<option value="${p.principal_cents}|${p.count}" ${p.principal_cents === d.requested_cents && p.count === d.requested_installments ? 'selected' : ''}>${esc(p.label)} (${p.frequency === 'daily' ? 'parcelas diárias' : 'parcelas'})</option>`).join('')}</select></div>`
+        : `<div class="field"><label>Valor desejado (R$)</label><input name="requested" value="${brlInput(d.requested_cents)}" inputmode="decimal"></div>
+        <div class="field"><label>Em quantas parcelas?</label><input type="number" min="0" max="60" name="requested_installments" value="${d.requested_installments || ''}"></div>`}
         <div class="field full"><label>Observações</label><textarea name="client_notes" rows="2">${esc(d.client_notes)}</textarea></div>
       </div>
       <button class="btn primary" style="width:100%">Salvar dados</button>
@@ -115,6 +118,7 @@ function render() {
   $('#data-form').onsubmit = async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
+    if ('plan' in f) { const [c, n] = String(f.plan).split('|'); f.requested = c ? Number(c) / 100 : ''; f.requested_installments = n || 0; delete f.plan; }
     e.submitter.disabled = true;
     try {
       state = await api('PUT', `/apply/${token}`, { ...f, income_cents: toCents(f.income), requested_cents: toCents(f.requested), requested_installments: Number(f.requested_installments) || 0 });

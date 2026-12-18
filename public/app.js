@@ -792,7 +792,7 @@ async function pageLoans(main, query) {
 }
 
 async function pageNewLoan(main, query) {
-  const [clients, settings] = await Promise.all([api('GET', '/clients'), api('GET', '/settings')]);
+  const [clients, settings, plans] = await Promise.all([api('GET', '/clients'), api('GET', '/settings'), api('GET', '/plans').catch(() => [])]);
   const pre = query?.get?.('cliente');
   const preValue = query?.get?.('valor');
   const today = todayISO();
@@ -815,8 +815,9 @@ async function pageNewLoan(main, query) {
           ${clients.map((c) => `<option value="${c.id}" ${c.id == pre ? 'selected' : ''}>${esc(c.name)}${c.phone ? ' · ' + esc(c.phone) : ''}${showAccountCol() ? ' — ' + esc(c.account_name || '') : ''}</option>`).join('')}</select></div>
         </div>
         <h3 style="margin:8px 0 10px">Empréstimo</h3>
+        ${plans.length ? `<div class="plan-chips">${plans.map((pl, i) => `<button type="button" class="plan-chip" data-plan="${i}"><strong>${brl(pl.principal_cents)}</strong><span>${pl.count}× de ${brl(pl.installment_cents)}</span></button>`).join('')}</div>` : ''}
         <div class="form-grid">
-        <div class="field"><label>Valor emprestado (R$) *</label><input name="principal" inputmode="decimal" placeholder="1.000,00" value="${preValue ? centsToInput(preValue) : ''}" required></div>
+        <div class="field"><label>Valor emprestado (R$) *</label><input name="principal" inputmode="decimal" placeholder="500,00" value="${preValue ? centsToInput(preValue) : ''}" required></div>
         <div class="field"><label>Data do empréstimo</label><input type="date" name="start_date" value="${today}"></div>
         <div class="field"><label>Frequência das parcelas</label><select name="frequency">${Object.entries(FREQ).map(([k, v]) => `<option value="${k}" ${k === (settings.default_frequency || 'daily') ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
         <div class="field"><label>Nº de parcelas</label><input type="number" name="installments_count" min="1" max="600" value="${Number(query?.get?.('parcelas')) || Number(settings.default_installments) || 1}"></div>
@@ -825,6 +826,7 @@ async function pageNewLoan(main, query) {
         <div class="field full" id="skip-box"><label>Dias sem parcela (empréstimo diário)</label>
           <div class="chips-check"><label class="check"><input type="checkbox" name="skip_sun" ${String(settings.default_skip_days ?? '0').split(',').includes('0') ? 'checked' : ''}> Não cobrar aos domingos</label>
           <label class="check"><input type="checkbox" name="skip_sat" ${String(settings.default_skip_days ?? '').split(',').includes('6') ? 'checked' : ''}> Não cobrar aos sábados</label></div></div>
+        <div class="field full"><label class="check"><input type="checkbox" name="round_up" ${settings.round_installments === '1' ? 'checked' : ''}> Arredondar parcela para real inteiro (ex.: R$ 67,50 → R$ 68,00)</label></div>
         <div class="field"><label>1º vencimento</label><input type="date" name="first_due_date"><div class="hint">Em branco = um período após a data do empréstimo</div></div>
         <div class="field"></div>
         <div class="field"><label>Multa por atraso (%)</label><input name="late_fee_percent" inputmode="decimal" value="${esc(settings.default_late_fee_percent)}"></div>
@@ -840,7 +842,7 @@ async function pageNewLoan(main, query) {
     const f = formData(form);
     const skip = [f.skip_sun ? '0' : '', f.skip_sat ? '6' : ''].filter(Boolean).join(',');
     delete f.skip_sun; delete f.skip_sat;
-    return { ...f, skip_days: skip, principal_cents: toCents(f.principal), interest_rate: Number(String(f.interest_rate).replace(',', '.')) || 0,
+    return { ...f, round_up: !!f.round_up, skip_days: skip, principal_cents: toCents(f.principal), interest_rate: Number(String(f.interest_rate).replace(',', '.')) || 0,
       late_fee_percent: String(f.late_fee_percent).replace(',', '.'), late_interest_daily: String(f.late_interest_daily).replace(',', '.') };
   };
   let timer;
@@ -867,6 +869,25 @@ async function pageNewLoan(main, query) {
   };
   form.oninput = simulate;
   form.onchange = simulate;
+  const markPlan = () => {
+    const cents = toCents(form.principal.value);
+    for (const b of $$('[data-plan]', form)) {
+      const pl = plans[b.dataset.plan];
+      b.classList.toggle('active', pl.principal_cents === cents && pl.count === Number(form.installments_count.value));
+    }
+  };
+  for (const b of $$('[data-plan]', form)) b.onclick = () => {
+    const pl = plans[b.dataset.plan];
+    form.principal.value = centsToInput(pl.principal_cents);
+    form.installments_count.value = pl.count;
+    form.frequency.value = settings.default_frequency || 'daily';
+    form.method.value = settings.default_method || 'flat_total';
+    form.interest_rate.value = String(settings.default_rate || '').replace('.', ',');
+    form.round_up.checked = settings.round_installments === '1';
+    markPlan(); simulate();
+  };
+  form.addEventListener('input', markPlan);
+  markPlan();
   const setMode = (m) => {
     mode = m;
     for (const b of $$('[data-mode]', form)) b.classList.toggle('active', b.dataset.mode === m);
@@ -1333,7 +1354,19 @@ function pageMore(main) {
 }
 
 // ---------- Configurações ----------
-const BOOL_SETTINGS = ['automations_enabled', 'send_receipt_on_payment', 'send_release_message', 'bot_enabled', 'bot_new_contact', 'daily_digest_enabled', 'skip_sunday_messages'];
+const BOOL_SETTINGS = ['automations_enabled', 'send_receipt_on_payment', 'send_release_message', 'bot_enabled', 'bot_new_contact', 'daily_digest_enabled', 'skip_sunday_messages', 'round_installments'];
+function plansToText(json) {
+  try { return JSON.parse(json || '[]').map((p) => `${p.principal_cents % 100 ? centsToInput(p.principal_cents) : p.principal_cents / 100} x ${p.count}`).join('\n'); } catch { return ''; }
+}
+function textToPlans(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) {
+    const m = line.trim().match(/^(?:R\$\s*)?([\d.,]+)\s*(?:x|×|\*|em)\s*(\d+)/i);
+    if (!m) { if (line.trim()) throw new Error(`Plano inválido: "${line.trim()}". Use o formato 500 x 10`); continue; }
+    out.push({ principal_cents: toCents(/^\d{1,3}(\.\d{3})+$/.test(m[1]) ? m[1].replace(/\./g, '') : m[1]), count: Number(m[2]) });
+  }
+  return JSON.stringify(out);
+}
 
 async function pageSettings(main, query) {
   const target = isAdmin() ? (query?.get?.('conta') || getScope() || ME.id) : ME.id;
@@ -1408,6 +1441,10 @@ async function pageSettings(main, query) {
         <div class="field"><label>Cálculo</label><select name="default_method">${Object.entries(METHOD).map(([k, v]) => `<option value="${k}" ${k === g.default_method ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
         <div class="field"><label>Juros (%)</label><input name="default_rate" inputmode="decimal" value="${esc(g.default_rate)}"></div>
         <div class="field"><label>Nº de parcelas</label><input type="number" min="1" name="default_installments" value="${esc(g.default_installments)}"></div>
+        <div class="field full"><label class="check"><input type="checkbox" name="round_installments" ${g.round_installments === '1' ? 'checked' : ''}> Arredondar parcelas para real inteiro (500 + 35% em 20× = R$ 34,00 em vez de R$ 33,75)</label></div>
+        <div class="field full"><label>Planos de empréstimo (um por linha: valor × parcelas)</label>
+          <textarea name="loan_plans" rows="3" placeholder="500 x 10&#10;500 x 20">${esc(plansToText(g.loan_plans))}</textarea>
+          <div class="hint">Aparecem como botões no novo empréstimo e para o cliente escolher no link de cadastro. Juros e cálculo usam os padrões acima.</div></div>
         <div class="field full"><label>Dias sem parcela</label><select name="default_skip_days">
           ${[['0', 'Não cobrar aos domingos'], ['0,6', 'Não cobrar aos sábados e domingos'], ['', 'Cobrar todos os dias']].map(([v, l]) => `<option value="${v}" ${v === (g.default_skip_days ?? '') ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       </div>
@@ -1481,7 +1518,8 @@ async function pageSettings(main, query) {
       const f = formData(e.target);
       for (const k of BOOL_SETTINGS) f[k] = f[k] ? '1' : '0';
       for (const k of ['default_late_fee_percent', 'default_late_interest_daily', 'default_rate']) f[k] = String(f[k]).replace(',', '.');
-      guard(async () => { await api('PUT', '/settings', f); toast('Configurações do sistema salvas'); SYSTEM_NAME = f.system_name; $('#brand-name').textContent = f.system_name; }, e.submitter);
+      guard(async () => {
+        if ('loan_plans' in f) f.loan_plans = textToPlans(f.loan_plans); await api('PUT', '/settings', f); toast('Configurações do sistema salvas'); SYSTEM_NAME = f.system_name; $('#brand-name').textContent = f.system_name; }, e.submitter);
     };
     const renderDocs = async () => {
       const docs = await api('GET', '/document-types');

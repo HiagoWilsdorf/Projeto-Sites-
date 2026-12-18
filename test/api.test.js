@@ -395,3 +395,17 @@ test('cron não envia cobranças aos domingos', async () => {
     assert.strictEqual((await sched.runAutomations(db, { force: true, cron: true })).skipped, null);
   } finally { F.todayIn = realToday; await db.close(); }
 });
+
+test('planos padrão: /api/plans e simulação usam 35% com parcela arredondada', async () => {
+  const t = await setup();
+  try {
+    const admin = t.browser();
+    await admin('POST', '/api/auth/setup', { name: 'Central', email: 'c@x.com', password: 'segredo1' });
+    const { data: plans } = await admin('GET', '/api/plans');
+    assert.deepStrictEqual(plans.map((p) => [p.principal_cents, p.count, p.installment_cents, p.total_cents]), [[50000, 10, 6800, 68000], [50000, 20, 3400, 68000]]);
+    const { data: sim } = await admin('POST', '/api/loans/simulate', { principal_cents: 50000, installments_count: 20, interest_rate: 35, method: 'flat_total', frequency: 'daily' });
+    assert.strictEqual(sim.installments[0].amount_cents, 3400);
+    const { data: raw } = await admin('POST', '/api/loans/simulate', { principal_cents: 50000, installments_count: 20, interest_rate: 35, method: 'flat_total', frequency: 'daily', round_up: false });
+    assert.strictEqual(raw.installments[0].amount_cents, 3375);
+  } finally { await t.close(); }
+});

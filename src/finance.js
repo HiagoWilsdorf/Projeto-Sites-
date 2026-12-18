@@ -89,7 +89,7 @@ function dueDateFor(firstDue, frequency, index) {
  * @param {string} p.firstDueDate YYYY-MM-DD
  * @param {string} p.frequency
  */
-function buildSchedule({ principalCents, rate, method, count, firstDueDate, frequency, skipDays = [] }) {
+function buildSchedule({ principalCents, rate, method, count, firstDueDate, frequency, skipDays = [], roundUp = false }) {
   const P = Math.round(principalCents);
   const n = Math.max(1, Math.floor(count));
   const r = Number(rate) / 100;
@@ -101,8 +101,11 @@ function buildSchedule({ principalCents, rate, method, count, firstDueDate, freq
     // simple: juros por período sobre o principal (total = P * (1 + r*n)).
     // flat_total: juros sobre o contrato inteiro (total = P * (1 + r)) — comum no empréstimo diário.
     // Em ambos as parcelas são iguais.
-    const totalInterest = Math.round(method === 'flat_total' ? P * r : P * r * n);
-    // Parcelas iguais e "redondas"; os centavos que sobram ficam na última.
+    let totalInterest = Math.round(method === 'flat_total' ? P * r : P * r * n);
+    // roundUp: parcela arredondada PARA CIMA em reais inteiros, todas iguais
+    // (ex.: R$ 500 a 35% em 10x → R$ 675 / 10 = 67,50 → 10 × R$ 68 = R$ 680).
+    if (roundUp) totalInterest = Math.ceil((P + totalInterest) / n / 100) * 100 * n - P;
+    // Sem arredondar: parcelas iguais; os centavos que sobram ficam na última.
     const total = P + totalInterest;
     const each = Math.floor(total / n);
     let interestLeft = totalInterest;

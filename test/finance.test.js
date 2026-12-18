@@ -44,3 +44,17 @@ test('encargos de atraso: multa + mora diária', () => {
   assert.strictEqual(F.installmentState({ ...inst, waived_penalty: 1 }, loan, '2026-11-11').remaining_cents, 10000);
   assert.strictEqual(F.installmentState(inst, loan, '2026-11-01').situation, 'due_today');
 });
+
+test('planos diários: R$ 500 + 35% em 10× de R$ 68 e 20× de R$ 34 (arredondado)', () => {
+  const base = { principalCents: 50000, rate: 35, method: 'flat_total', firstDueDate: '2026-12-01', frequency: 'daily', skipDays: [0], roundUp: true };
+  const s10 = F.buildSchedule({ ...base, count: 10 });
+  assert.deepStrictEqual([...new Set(s10.map((r) => r.amount_cents))], [6800]);
+  assert.strictEqual(s10.reduce((a, r) => a + r.principal_cents, 0), 50000);
+  const s20 = F.buildSchedule({ ...base, count: 20 });
+  assert.deepStrictEqual([...new Set(s20.map((r) => r.amount_cents))], [3400]);
+  assert.strictEqual(s20.reduce((a, r) => a + r.amount_cents, 0), 68000);
+  assert.strictEqual(s20.reduce((a, r) => a + r.principal_cents, 0), 50000);
+  assert.ok(s20.every((r) => new Date(r.due_date + 'T12:00:00Z').getUTCDay() !== 0));
+  // sem arredondar, 20× ficaria 33,75
+  assert.strictEqual(F.buildSchedule({ ...base, count: 20, roundUp: false })[0].amount_cents, 3375);
+});
