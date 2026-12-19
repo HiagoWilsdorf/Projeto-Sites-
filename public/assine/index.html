@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trocca — Assine eletrônicos novos com seguro e troca anual</title>
+<meta name="description" content="Assine smartphones, notebooks, consoles e tablets novos com parcelas que cabem no mês, seguro contra roubo e quebra, frete grátis e troca por um modelo novo em 12 meses.">
+<meta name="theme-color" content="#1b1446">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#1b1446; --ink-2:#2b2268; --violet:#5b3df5; --violet-2:#7c64ff;
+  --lime:#c6f432; --lime-d:#a9d61a; --bg:#f6f5fb; --card:#fff; --muted:#6b6790;
+  --line:#e6e3f3; --red:#ff4d6d; --green:#13a26b; --r:18px;
+  --shadow:0 10px 30px -12px rgba(27,20,70,.25);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:"Plus Jakarta Sans",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
+img,svg{display:block}
+.wrap{max-width:1200px;margin:0 auto;padding:0 20px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:999px;padding:14px 26px;font-weight:700;transition:transform .15s,box-shadow .15s,background .15s}
+.btn:hover{transform:translateY(-2px)}
+.btn-lime{background:var(--lime);color:var(--ink);box-shadow:0 8px 24px -8px rgba(198,244,50,.8)}
+.btn-lime:hover{background:var(--lime-d)}
+.btn-violet{background:var(--violet);color:#fff}
+.btn-violet:hover{background:var(--violet-2)}
+.btn-ghost{border:2px solid currentColor}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;letter-spacing:.02em}
+h1,h2,h3{line-height:1.12;letter-spacing:-.02em}
+.sec{padding:80px 0}
+.sec-h{text-align:center;max-width:680px;margin:0 auto 44px}
+.sec-h h2{font-size:clamp(28px,4vw,42px);font-weight:800}
+.sec-h p{color:var(--muted);margin-top:12px;font-size:18px}
+.eyebrow{color:var(--violet);font-weight:800;font-size:13px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px;display:block}
+
+/* Barra de promoção */
+.promo{background:var(--ink);color:#fff;font-size:14px;overflow:hidden}
+.promo .wrap{display:flex;align-items:center;justify-content:center;gap:14px;padding-top:9px;padding-bottom:9px;flex-wrap:wrap;text-align:center}
+.promo b{color:var(--lime)}
+.cd{display:inline-flex;gap:4px;font-variant-numeric:tabular-nums;font-weight:700}
+.cd span{background:rgba(255,255,255,.12);border-radius:6px;padding:2px 7px}
+
+/* Header */
+header{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.nav{display:flex;align-items:center;gap:22px;height:70px}
+.logo{display:flex;align-items:center;gap:8px;font-weight:800;font-size:24px;letter-spacing:-.04em}
+.logo i{width:32px;height:32px;border-radius:10px;background:var(--violet);display:grid;place-items:center;color:var(--lime);font-style:normal;font-size:18px}
+.nav-links{display:flex;gap:20px;font-weight:600;font-size:15px;color:var(--muted)}
+.nav-links a:hover{color:var(--ink)}
+.nav-r{margin-left:auto;display:flex;align-items:center;gap:12px}
+.cep{display:flex;align-items:center;gap:6px;background:var(--bg);border-radius:999px;padding:6px 6px 6px 14px;font-size:14px}
+.cep input{border:0;background:none;width:96px;font:inherit;outline:none}
+.cep button{background:var(--ink);color:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700}
+.burger{display:none;font-size:26px}
+
+/* Hero */
+.hero{background:radial-gradient(1200px 500px at 80% -10%,#3a2c9c 0,transparent 60%),linear-gradient(160deg,var(--ink) 0,#241a5e 100%);color:#fff;overflow:hidden;position:relative}
+.hero .wrap{display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:center;padding-top:70px;padding-bottom:90px}
+.hero h1{font-size:clamp(38px,5.6vw,64px);font-weight:800}
+.hero h1 em{font-style:normal;color:var(--lime)}
+.hero p.lead{font-size:19px;color:#cfcaf0;margin:20px 0 30px;max-width:540px}
+.hero-ctas{display:flex;gap:12px;flex-wrap:wrap}
+.hero-ticks{display:flex;gap:22px;margin-top:30px;flex-wrap:wrap;font-size:15px;color:#dcd8f7}
+.hero-ticks span::before{content:"✓";color:var(--lime);font-weight:800;margin-right:6px}
+.hero-art{position:relative;height:440px}
+.blob{position:absolute;inset:30px;border-radius:50%;background:radial-gradient(circle at 40% 40%,var(--violet-2),transparent 65%);filter:blur(10px);opacity:.8}
+.phone{position:absolute;left:50%;top:50%;width:200px;height:400px;margin:-200px 0 0 -100px;border-radius:38px;background:linear-gradient(160deg,#3d3480,#0f0b2c);border:8px solid #0b0820;box-shadow:0 40px 80px -20px rgba(0,0,0,.6);transform:rotate(-8deg);animation:float 6s ease-in-out infinite}
+.phone::before{content:"";position:absolute;top:12px;left:50%;width:70px;height:20px;margin-left:-35px;background:#0b0820;border-radius:20px}
+.phone .scr{position:absolute;inset:44px 16px 16px;border-radius:22px;background:linear-gradient(170deg,var(--violet),#c56bff 60%,var(--lime));opacity:.9}
+.float-card{position:absolute;background:#fff;color:var(--ink);border-radius:16px;padding:12px 16px;box-shadow:var(--shadow);font-size:14px;font-weight:600;display:flex;gap:10px;align-items:center;animation:float 7s ease-in-out infinite}
+.float-card b{display:block;font-size:17px}
+.float-card .ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:20px}
+.fc1{top:40px;left:0}.fc1 .ic{background:#efeaff}
+.fc2{bottom:60px;right:0;animation-delay:-3s}.fc2 .ic{background:#effcd0}
+.fc3{bottom:10px;left:30px;animation-delay:-1.5s}.fc3 .ic{background:#ffe9ee}
+@keyframes float{0%,100%{translate:0 0}50%{translate:0 -12px}}
+
+/* Faixa de garantias */
+.trust{background:#fff;border-bottom:1px solid var(--line)}
+.trust .wrap{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;padding-top:26px;padding-bottom:26px}
+.trust div{display:flex;gap:12px;align-items:center;font-size:14px;color:var(--muted)}
+.trust b{display:block;color:var(--ink);font-size:15px}
+.trust .ic{font-size:26px;width:48px;height:48px;border-radius:14px;background:var(--bg);display:grid;place-items:center;flex:none}
+
+/* Catálogo */
+.cats{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:30px}
+.cats button{padding:10px 18px;border-radius:999px;background:#fff;border:1px solid var(--line);font-weight:600;font-size:15px;transition:.15s}
+.cats button.on,.cats button:hover{background:var(--ink);color:#fff;border-color:var(--ink)}
+.term-toggle{display:flex;justify-content:center;margin-bottom:28px}
+.term-toggle div{background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px;display:flex}
+.term-toggle button{padding:8px 18px;border-radius:999px;font-weight:700;font-size:14px;color:var(--muted)}
+.term-toggle button.on{background:var(--violet);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.card{background:var(--card);border-radius:var(--r);padding:18px;border:1px solid var(--line);display:flex;flex-direction:column;position:relative;transition:transform .2s,box-shadow .2s}
+.card:hover{transform:translateY(-4px);box-shadow:var(--shadow)}
+.card .badges{position:absolute;top:14px;left:14px;display:flex;gap:6px;z-index:2}
+.b-off{background:var(--red);color:#fff}
+.b-top{background:var(--lime);color:var(--ink)}
+.b-stock{background:#e6f8ef;color:var(--green)}
+.thumb{height:180px;border-radius:14px;display:grid;place-items:center;margin-bottom:14px}
+.card h3{font-size:17px;font-weight:700}
+.card .spec{color:var(--muted);font-size:13px;margin:4px 0 12px}
+.price-old{color:var(--muted);text-decoration:line-through;font-size:13px}
+.price{font-size:26px;font-weight:800;letter-spacing:-.02em}
+.price small{font-size:14px;font-weight:600;color:var(--muted)}
+.price-note{font-size:12px;color:var(--muted);margin-bottom:14px}
+.card .btn{margin-top:auto;width:100%;padding:12px}
+.stock-left{font-size:12px;color:var(--red);font-weight:700;margin-bottom:8px}
+
+/* Ilustrações dos aparelhos (CSS puro) */
+.dv{position:relative}
+.dv-phone{width:62px;height:124px;border-radius:14px;border:4px solid #1d1840;background:linear-gradient(160deg,var(--c1),var(--c2))}
+.dv-laptop{width:150px;height:92px;border-radius:8px 8px 0 0;border:5px solid #1d1840;background:linear-gradient(160deg,var(--c1),var(--c2))}
+.dv-laptop::after{content:"";position:absolute;left:-18px;right:-18px;bottom:-14px;height:9px;background:#1d1840;border-radius:0 0 10px 10px}
+.dv-tablet{width:104px;height:136px;border-radius:14px;border:5px solid #1d1840;background:linear-gradient(160deg,var(--c1),var(--c2))}
+.dv-console{width:130px;height:60px;border-radius:30px;background:#1d1840;display:flex;align-items:center;justify-content:space-between;padding:0 16px}
+.dv-console::before,.dv-console::after{content:"";width:22px;height:22px;border-radius:50%;background:linear-gradient(160deg,var(--c1),var(--c2))}
+.dv-watch{width:66px;height:78px;border-radius:20px;border:5px solid #1d1840;background:linear-gradient(160deg,var(--c1),var(--c2))}
+.dv-watch::before,.dv-watch::after{content:"";position:absolute;left:10px;right:10px;height:30px;background:#1d1840;border-radius:6px}
+.dv-watch::before{top:-34px}.dv-watch::after{bottom:-34px}
+.dv-tv{width:160px;height:96px;border-radius:6px;border:5px solid #1d1840;background:linear-gradient(160deg,var(--c1),var(--c2))}
+.dv-tv::after{content:"";position:absolute;bottom:-20px;left:50%;width:50px;height:12px;margin-left:-25px;background:#1d1840;border-radius:4px}
+
+/* Como funciona */
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;counter-reset:s}
+.step{background:#fff;border-radius:var(--r);padding:28px 24px;border:1px solid var(--line);position:relative}
+.step::before{counter-increment:s;content:counter(s);width:44px;height:44px;border-radius:14px;background:var(--violet);color:#fff;font-weight:800;font-size:20px;display:grid;place-items:center;margin-bottom:18px}
+.step h3{font-size:19px;margin-bottom:8px}
+.step p{color:var(--muted);font-size:15px}
+
+/* Comparativo */
+.compare{background:var(--ink);color:#fff;border-radius:28px;padding:56px;display:grid;grid-template-columns:.9fr 1.1fr;gap:50px;align-items:center}
+.compare h2{font-size:clamp(28px,4vw,42px);font-weight:800}
+.compare h2 em{font-style:normal;color:var(--lime)}
+.compare p{color:#cfcaf0;margin:16px 0 26px;font-size:17px}
+.ctable{width:100%;border-collapse:collapse;background:rgba(255,255,255,.04);border-radius:18px;overflow:hidden;font-size:15px}
+.ctable th,.ctable td{padding:15px 16px;text-align:left;border-bottom:1px solid rgba(255,255,255,.08)}
+.ctable th{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#a9a3d6}
+.ctable th.us{color:var(--lime)}
+.ctable td.us{background:rgba(198,244,50,.08);font-weight:700}
+.yes{color:var(--lime)}.no{color:#ff8fa3}
+
+/* Calculadora */
+.calc{background:#fff;border-radius:28px;border:1px solid var(--line);padding:44px;display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center}
+.calc label{font-weight:700;display:block;margin-bottom:10px}
+.calc input[type=range]{width:100%;accent-color:var(--violet)}
+.calc .val{font-size:34px;font-weight:800;margin-bottom:20px}
+.calc-out{background:var(--bg);border-radius:20px;padding:28px}
+.calc-row{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px dashed var(--line);font-size:15px}
+.calc-row:last-of-type{border:0}
+.calc-big{margin-top:16px;background:var(--ink);color:#fff;border-radius:16px;padding:18px;text-align:center}
+.calc-big b{display:block;font-size:30px;color:var(--lime)}
+
+/* Benefícios */
+.feats{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.feat{background:#fff;border-radius:var(--r);padding:30px;border:1px solid var(--line)}
+.feat .ic{width:56px;height:56px;border-radius:16px;display:grid;place-items:center;font-size:28px;margin-bottom:18px}
+.feat h3{font-size:20px;margin-bottom:8px}
+.feat p{color:var(--muted)}
+
+/* Depoimentos */
+.testis{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.testi{background:#fff;border-radius:var(--r);padding:26px;border:1px solid var(--line)}
+.stars{color:#ffb400;letter-spacing:2px;margin-bottom:12px}
+.testi p{font-size:16px;margin-bottom:18px}
+.who{display:flex;gap:12px;align-items:center;font-size:14px}
+.who i{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:800;color:#fff}
+.who small{color:var(--muted);display:block}
+.disclaimer{text-align:center;color:var(--muted);font-size:12px;margin-top:16px}
+
+/* FAQ */
+.faq{max-width:820px;margin:0 auto}
+.faq details{background:#fff;border:1px solid var(--line);border-radius:16px;margin-bottom:12px;padding:0 22px}
+.faq summary{list-style:none;cursor:pointer;padding:20px 0;font-weight:700;font-size:17px;display:flex;justify-content:space-between;gap:12px}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";font-size:24px;line-height:1;color:var(--violet);transition:transform .2s}
+.faq details[open] summary::after{transform:rotate(45deg)}
+.faq details p{color:var(--muted);padding-bottom:20px}
+
+/* CTA final */
+.final{background:linear-gradient(135deg,var(--violet),#8a4dff);color:#fff;border-radius:28px;padding:60px;text-align:center}
+.final h2{font-size:clamp(28px,4vw,44px);font-weight:800}
+.final p{color:#ece7ff;font-size:18px;margin:14px auto 28px;max-width:560px}
+
+footer{background:var(--ink);color:#bdb7e6;padding:60px 0 30px;margin-top:80px;font-size:14px}
+.fgrid{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:30px;margin-bottom:40px}
+footer h4{color:#fff;margin-bottom:14px;font-size:15px}
+footer li{list-style:none;margin-bottom:8px}
+footer a:hover{color:#fff}
+.pays{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.pays span{background:rgba(255,255,255,.08);border-radius:8px;padding:6px 10px;font-weight:700;font-size:12px;color:#fff}
+.fbot{border-top:1px solid rgba(255,255,255,.1);padding-top:22px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+
+/* Flutuantes */
+.wa{position:fixed;right:20px;bottom:20px;z-index:60;width:60px;height:60px;border-radius:50%;background:#25d366;color:#fff;display:grid;place-items:center;box-shadow:0 10px 30px -8px rgba(37,211,102,.7);font-size:30px}
+.wa::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid #25d366;animation:pulse 2s infinite}
+@keyframes pulse{to{transform:scale(1.5);opacity:0}}
+.sticky{position:fixed;left:0;right:0;bottom:0;z-index:55;background:#fff;border-top:1px solid var(--line);padding:12px 16px;display:none;align-items:center;gap:12px;box-shadow:0 -8px 24px -12px rgba(27,20,70,.25);transform:translateY(100%);transition:transform .25s}
+.sticky.show{transform:none}
+.sticky div{font-size:13px;color:var(--muted);line-height:1.3}
+.sticky b{display:block;font-size:17px;color:var(--ink)}
+.sticky .btn{margin-left:auto;padding:12px 20px}
+.toast{position:fixed;left:20px;bottom:20px;z-index:58;background:#fff;border-radius:14px;padding:12px 16px;box-shadow:var(--shadow);font-size:13px;display:flex;gap:10px;align-items:center;max-width:300px;transform:translateX(-130%);transition:transform .4s}
+.toast.show{transform:none}
+.toast .ic{width:36px;height:36px;border-radius:10px;background:var(--bg);display:grid;place-items:center;font-size:18px;flex:none}
+
+/* Modal */
+.modal{position:fixed;inset:0;z-index:100;background:rgba(15,11,44,.6);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:20px}
+.modal.open{display:flex}
+.mbox{background:#fff;border-radius:24px;max-width:860px;width:100%;max-height:92vh;overflow:auto;position:relative;animation:pop .25s}
+@keyframes pop{from{transform:scale(.95);opacity:0}}
+.mclose{position:absolute;top:14px;right:14px;width:38px;height:38px;border-radius:50%;background:var(--bg);font-size:20px;z-index:2}
+.pd{display:grid;grid-template-columns:1fr 1fr}
+.pd-art{background:var(--bg);display:grid;place-items:center;min-height:360px;border-radius:24px 0 0 24px}
+.pd-info{padding:34px 30px}
+.pd-info h3{font-size:26px;margin-bottom:4px}
+.opt-label{font-weight:700;font-size:14px;margin:18px 0 8px}
+.opts{display:flex;gap:8px;flex-wrap:wrap}
+.opts button{border:2px solid var(--line);border-radius:12px;padding:10px 14px;font-weight:700;font-size:14px;text-align:left}
+.opts button small{display:block;font-weight:500;color:var(--muted);font-size:12px}
+.opts button.on{border-color:var(--violet);background:#f3f0ff}
+.pd-total{margin:22px 0 16px;background:var(--bg);border-radius:16px;padding:16px 18px}
+.pd-total .price{font-size:32px}
+.pd-incl{font-size:14px;color:var(--muted);margin-top:14px}
+.pd-incl li{list-style:none;margin-bottom:6px}
+.pd-incl li::before{content:"✓ ";color:var(--green);font-weight:800}
+.form{padding:34px 30px}
+.form h3{font-size:24px;margin-bottom:6px}
+.form p.sub{color:var(--muted);margin-bottom:20px}
+.form input{width:100%;padding:14px 16px;border:1.5px solid var(--line);border-radius:12px;font:inherit;margin-bottom:12px;outline:none}
+.form input:focus{border-color:var(--violet)}
+.form .btn{width:100%}
+.secure{font-size:12px;color:var(--muted);text-align:center;margin-top:12px}
+.exit{max-width:460px;text-align:center;padding:40px 30px}
+.exit .big{font-size:56px;font-weight:800;color:var(--violet);line-height:1}
+.coupon{display:inline-block;border:2px dashed var(--violet);border-radius:12px;padding:10px 20px;font-weight:800;font-size:20px;letter-spacing:.1em;margin:16px 0}
+
+.reveal{opacity:0;transform:translateY(24px);transition:opacity .6s,transform .6s}
+.reveal.in{opacity:1;transform:none}
+
+@media (max-width:1000px){
+  .grid{grid-template-columns:repeat(3,1fr)}
+  .nav-links,.cep{display:none}
+  .burger{display:block}
+  .nav-links.open{display:flex;position:absolute;top:70px;left:0;right:0;background:#fff;flex-direction:column;padding:20px;border-bottom:1px solid var(--line)}
+}
+@media (max-width:820px){
+  .hero .wrap,.compare,.calc,.pd{grid-template-columns:1fr}
+  .hero-art{height:320px}
+  .phone{transform:rotate(-8deg) scale(.75)}
+  .grid{grid-template-columns:repeat(2,1fr);gap:12px}
+  .steps,.feats,.testis{grid-template-columns:1fr}
+  .trust .wrap{grid-template-columns:repeat(2,1fr)}
+  .fgrid{grid-template-columns:1fr 1fr}
+  .compare,.calc,.final{padding:32px 22px}
+  .sec{padding:56px 0}
+  .pd-art{border-radius:24px 24px 0 0;min-height:240px}
+  .sticky{display:flex}
+  .wa{bottom:86px}
+  .toast{bottom:86px}
+  .ctable{font-size:13px}.ctable th,.ctable td{padding:12px 10px}
+  .thumb{height:140px}.thumb .dv{transform:scale(.8)}
+  .card{padding:12px}.price{font-size:21px}
+  .hero-ctas .btn{flex:1}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+
+<div class="promo">
+  <div class="wrap">
+    <span>🔥 <b>Semana da Troca:</b> até 40% OFF na 1ª assinatura + frete grátis</span>
+    <span class="cd" id="cd" aria-label="Tempo restante da oferta"><span>00</span>:<span>00</span>:<span>00</span></span>
+  </div>
+</div>
+
+<header>
+  <div class="wrap nav">
+    <a href="#" class="logo"><i>↻</i>trocca</a>
+    <nav class="nav-links" id="navLinks">
+      <a href="#produtos" data-cat="phone">Smartphones</a>
+      <a href="#produtos" data-cat="laptop">Notebooks</a>
+      <a href="#produtos" data-cat="console">Games</a>
+      <a href="#produtos" data-cat="tablet">Tablets</a>
+      <a href="#produtos" data-cat="watch">Wearables</a>
+      <a href="#como-funciona">Como funciona</a>
+      <a href="#faq">Ajuda</a>
+    </nav>
+    <div class="nav-r">
+      <form class="cep" id="cepForm">📍<input id="cepIn" inputmode="numeric" placeholder="Seu CEP" maxlength="9" aria-label="CEP"><button>OK</button></form>
+      <a href="#produtos" class="btn btn-violet" style="padding:10px 18px">Assinar</a>
+      <button class="burger" id="burger" aria-label="Abrir menu">☰</button>
+    </div>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <span class="tag" style="background:rgba(198,244,50,.15);color:var(--lime);margin-bottom:18px">✨ Novo, lacrado e com nota fiscal</span>
+      <h1>Pare de comprar.<br>Comece a <em>assinar</em> seu próximo eletrônico.</h1>
+      <p class="lead">Smartphone, notebook ou console novo por uma parcela mensal, sem comprometer o limite do cartão. Seguro contra roubo e quebra incluso, e em 12 meses você troca por um modelo novo.</p>
+      <div class="hero-ctas">
+        <a href="#produtos" class="btn btn-lime">Ver produtos e preços →</a>
+        <a href="#como-funciona" class="btn btn-ghost" style="color:#fff">Como funciona</a>
+      </div>
+      <div class="hero-ticks"><span>Seguro incluso</span><span>Frete grátis</span><span>Aprovação rápida</span></div>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <div class="blob"></div>
+      <div class="phone"><div class="scr"></div></div>
+      <div class="float-card fc1"><span class="ic">🛡️</span><div><small>Proteção total</small><b>Roubo e quebra</b></div></div>
+      <div class="float-card fc2"><span class="ic">🔄</span><div><small>Em 12 meses</small><b>Troque por um novo</b></div></div>
+      <div class="float-card fc3"><span class="ic">📦</span><div><small>Entrega</small><b>Grátis em todo Brasil</b></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="trust">
+  <div class="wrap">
+    <div><span class="ic">🛡️</span><span><b>Seguro completo</b>Roubo, furto e danos</span></div>
+    <div><span class="ic">🚚</span><span><b>Frete grátis</b>Para todo o Brasil</span></div>
+    <div><span class="ic">💳</span><span><b>Não usa seu limite</b>Cobrança mês a mês</span></div>
+    <div><span class="ic">🔧</span><span><b>Assistência técnica</b>Durante todo o plano</span></div>
+  </div>
+</section>
+
+<section class="sec" id="produtos">
+  <div class="wrap">
+    <div class="sec-h reveal">
+      <span class="eyebrow">Mais assinados</span>
+      <h2>Escolha o seu e receba em casa</h2>
+      <p>Preços mensais com seguro e assistência já inclusos. Sem taxa de adesão escondida.</p>
+    </div>
+    <div class="cats" id="cats">
+      <button class="on" data-cat="all">Todos</button>
+      <button data-cat="phone">📱 Smartphones</button>
+      <button data-cat="laptop">💻 Notebooks</button>
+      <button data-cat="console">🎮 Games</button>
+      <button data-cat="tablet">📲 Tablets</button>
+      <button data-cat="watch">⌚ Wearables</button>
+      <button data-cat="tv">📺 Telas</button>
+    </div>
+    <div class="term-toggle"><div id="termToggle">
+      <button data-term="12">Plano 12 meses</button>
+      <button class="on" data-term="24">Plano 24 meses</button>
+    </div></div>
+    <div class="grid" id="grid"></div>
+  </div>
+</section>
+
+<section class="sec" id="como-funciona" style="padding-top:20px">
+  <div class="wrap">
+    <div class="sec-h reveal">
+      <span class="eyebrow">Simples assim</span>
+      <h2>Como funciona a assinatura</h2>
+      <p>Do pedido à entrega, tudo online e sem burocracia.</p>
+    </div>
+    <div class="steps">
+      <div class="step reveal"><h3>Escolha o aparelho</h3><p>Selecione o produto, a cor, o armazenamento e o plano que cabe no seu bolso.</p></div>
+      <div class="step reveal"><h3>Faça o cadastro</h3><p>Envie seus documentos pelo celular. A análise sai em poucos minutos.</p></div>
+      <div class="step reveal"><h3>Receba e aproveite</h3><p>Entrega grátis na sua casa, com seguro e suporte durante todo o plano.</p></div>
+      <div class="step reveal"><h3>Troque ou devolva</h3><p>Ao fim do ciclo, troque por um modelo novo, renove ou devolva sem custo.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" style="padding-top:20px">
+  <div class="wrap">
+    <div class="compare reveal">
+      <div>
+        <h2>Assinar é <em>mais inteligente</em> do que comprar</h2>
+        <p>Na compra você paga caro, compromete o limite, contrata seguro à parte e vê o aparelho desvalorizar. Na assinatura você só usa, e troca quando quiser um novo.</p>
+        <a href="#produtos" class="btn btn-lime">Quero assinar →</a>
+      </div>
+      <table class="ctable">
+        <thead><tr><th></th><th>Comprar na loja</th><th class="us">Assinar Trocca</th></tr></thead>
+        <tbody>
+          <tr><td>Limite do cartão</td><td class="no">Bloqueia o valor total</td><td class="us yes">Só a parcela do mês</td></tr>
+          <tr><td>Seguro</td><td class="no">Pago à parte</td><td class="us yes">Incluso</td></tr>
+          <tr><td>Assistência técnica</td><td class="no">Só na garantia</td><td class="us yes">Plano inteiro</td></tr>
+          <tr><td>Desvalorização</td><td class="no">Prejuízo é seu</td><td class="us yes">Não se preocupa</td></tr>
+          <tr><td>Modelo novo</td><td class="no">Comprar de novo</td><td class="us yes">Troca em 12 meses</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="sec" style="padding-top:20px">
+  <div class="wrap">
+    <div class="sec-h reveal">
+      <span class="eyebrow">Faça as contas</span>
+      <h2>Quanto você economiza assinando?</h2>
+    </div>
+    <div class="calc reveal">
+      <div>
+        <label for="calcR">Valor do aparelho na loja</label>
+        <div class="val" id="calcV">R$ 8.000</div>
+        <input type="range" id="calcR" min="1500" max="20000" step="100" value="8000">
+        <p style="color:var(--muted);margin-top:16px;font-size:14px">Estimativa em 24 meses. Na compra, consideramos seguro de 15% ao ano e a desvalorização média de mercado.</p>
+      </div>
+      <div class="calc-out">
+        <div class="calc-row"><span>Seguro na compra (2 anos)</span><b id="cSeg">—</b></div>
+        <div class="calc-row"><span>Desvalorização do aparelho</span><b id="cDes">—</b></div>
+        <div class="calc-row"><span>Custo real de comprar</span><b id="cBuy">—</b></div>
+        <div class="calc-row"><span>Assinatura Trocca (24x)</span><b id="cSub">—</b></div>
+        <div class="calc-big">Você deixa de perder até<b id="cSave">—</b></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" style="padding-top:20px">
+  <div class="wrap">
+    <div class="sec-h reveal">
+      <span class="eyebrow">Por que Trocca</span>
+      <h2>Tudo incluso. Sem letras miúdas.</h2>
+    </div>
+    <div class="feats">
+      <div class="feat reveal"><div class="ic" style="background:#efeaff">💸</div><h3>Pagamento flexível</h3><p>Cartão de crédito recorrente ou Pix automático. A cobrança é mensal e não usa o limite total do seu cartão.</p></div>
+      <div class="feat reveal"><div class="ic" style="background:#effcd0">🛡️</div><h3>Proteção completa</h3><p>Seguro contra roubo, furto qualificado e danos acidentais, mais assistência técnica durante todo o plano.</p></div>
+      <div class="feat reveal"><div class="ic" style="background:#ffe9ee">🔄</div><h3>Liberdade para trocar</h3><p>Lançou um modelo novo? Depois de 12 meses você troca, renova ou devolve, sem multa.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" style="padding-top:20px">
+  <div class="wrap">
+    <div class="sec-h reveal">
+      <span class="eyebrow">Quem assina, recomenda</span>
+      <h2>O que nossos clientes dizem</h2>
+    </div>
+    <!-- SUBSTITUIR: troque estes depoimentos ilustrativos por avaliações reais de clientes (com autorização) antes de publicar. -->
+    <div class="testis">
+      <div class="testi reveal"><div class="stars">★★★★★</div><p>“A aprovação saiu no mesmo dia e o celular chegou em dois dias. Não precisei travar o limite do cartão.”</p><div class="who"><i style="background:var(--violet)">C</i><div><b>Cliente de exemplo</b><small>São Paulo, SP</small></div></div></div>
+      <div class="testi reveal"><div class="stars">★★★★★</div><p>“Meu notebook quebrou e a assistência resolveu sem eu gastar nada. Vale cada centavo.”</p><div class="who"><i style="background:#e0569b">M</i><div><b>Cliente de exemplo</b><small>Belo Horizonte, MG</small></div></div></div>
+      <div class="testi reveal"><div class="stars">★★★★★</div><p>“Assino há dois anos e já troquei de modelo uma vez. Nunca mais compro eletrônico à vista.”</p><div class="who"><i style="background:var(--green)">R</i><div><b>Cliente de exemplo</b><small>Curitiba, PR</small></div></div></div>
+    </div>
+    <p class="disclaimer">Depoimentos ilustrativos: substitua por avaliações reais.</p>
+  </div>
+</section>
+
+<section class="sec" id="faq" style="padding-top:20px">
+  <div class="wrap">
+    <div class="sec-h reveal">
+      <span class="eyebrow">Dúvidas frequentes</span>
+      <h2>Perguntas frequentes</h2>
+    </div>
+    <div class="faq">
+      <details open><summary>O aparelho é novo?</summary><p>Sim. Todos os produtos são novos, lacrados, com nota fiscal e garantia do fabricante.</p></details>
+      <details><summary>A assinatura usa o limite do meu cartão?</summary><p>Não o valor total. A cobrança é recorrente: só a parcela do mês é debitada, como uma assinatura de streaming.</p></details>
+      <details><summary>O que o seguro cobre?</summary><p>Roubo, furto qualificado e danos acidentais (como tela quebrada), além de assistência técnica durante todo o plano. Consulte as condições da apólice.</p></details>
+      <details><summary>Como funciona a análise de cadastro?</summary><p>Você envia seus documentos pelo celular e nossa equipe analisa em poucos minutos, em horário comercial. Você recebe a resposta por WhatsApp e e-mail.</p></details>
+      <details><summary>Posso trocar por um modelo novo?</summary><p>Sim. Depois de 12 meses você pode trocar por um modelo mais novo, renovar o plano ou devolver o aparelho sem custo.</p></details>
+      <details><summary>E se eu quiser cancelar antes?</summary><p>É possível cancelar a qualquer momento, com as condições de cancelamento descritas no contrato do seu plano.</p></details>
+      <details><summary>Quanto tempo leva a entrega?</summary><p>Após a aprovação, enviamos em até 1 dia útil. O prazo de entrega varia de 2 a 7 dias úteis conforme a sua região, com frete grátis.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="wrap">
+  <div class="final reveal">
+    <h2>Seu próximo eletrônico está a um clique</h2>
+    <p>Escolha agora, faça o cadastro em minutos e receba em casa com seguro incluso.</p>
+    <a href="#produtos" class="btn btn-lime">Escolher meu aparelho →</a>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="fgrid">
+      <div>
+        <a href="#" class="logo" style="color:#fff"><i>↻</i>trocca</a>
+        <p style="margin-top:14px;max-width:280px">Assinatura de eletrônicos novos com seguro, assistência e troca anual.</p>
+        <div class="pays"><span>Visa</span><span>Mastercard</span><span>Elo</span><span>Amex</span><span>Pix</span></div>
+      </div>
+      <div><h4>Produtos</h4><ul><li><a href="#produtos">Smartphones</a></li><li><a href="#produtos">Notebooks</a></li><li><a href="#produtos">Games</a></li><li><a href="#produtos">Tablets</a></li></ul></div>
+      <div><h4>Empresa</h4><ul><li><a href="#">Sobre nós</a></li><li><a href="#">Para empresas</a></li><li><a href="#">Seja um parceiro</a></li><li><a href="#">Trabalhe conosco</a></li></ul></div>
+      <div><h4>Suporte</h4><ul><li><a href="#faq">Central de ajuda</a></li><li><a href="#">Termos de uso</a></li><li><a href="#">Privacidade (LGPD)</a></li><li><a href="#" class="js-wa">WhatsApp</a></li></ul></div>
+    </div>
+    <div class="fbot"><span>© <span id="yr"></span> Trocca. Todos os direitos reservados.</span><span>CNPJ 00.000.000/0001-00 · Endereço da empresa</span></div>
+  </div>
+</footer>
+
+<a href="#" class="wa js-wa" aria-label="Falar no WhatsApp">
+  <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1-.7-.3-1.4-.7-2-1.3-.5-.5-.9-1-1.3-1.7-.1-.2 0-.4.1-.5l.4-.4.2-.4v-.4l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.6.6-.9 1.4-.9 2.2.1 1 .5 2 1.1 2.8 1.2 1.7 2.7 3 4.6 3.8 1.3.5 2.3.6 3.1.4.6-.1 1.5-.7 1.7-1.3.2-.5.2-1 .1-1.1l-.5-.3Z"/></svg>
+</a>
+
+<div class="sticky" id="sticky">
+  <div>A partir de<b id="stickyPrice">R$ 0/mês</b></div>
+  <a href="#produtos" class="btn btn-violet">Ver produtos</a>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><span class="ic">🛍️</span><span id="toastTxt"></span></div>
+
+<!-- Modal do produto -->
+<div class="modal" id="pModal" role="dialog" aria-modal="true" aria-label="Detalhes do produto">
+  <div class="mbox"><button class="mclose" data-close>×</button><div id="pBody"></div></div>
+</div>
+
+<!-- Modal de cadastro -->
+<div class="modal" id="fModal" role="dialog" aria-modal="true" aria-label="Iniciar assinatura">
+  <div class="mbox" style="max-width:480px"><button class="mclose" data-close>×</button>
+    <form class="form" id="leadForm">
+      <h3>Falta pouco! 🎉</h3>
+      <p class="sub" id="leadSub">Preencha seus dados para reservar seu aparelho.</p>
+      <input name="nome" required placeholder="Nome completo" autocomplete="name">
+      <input name="whats" required placeholder="WhatsApp com DDD" inputmode="tel" autocomplete="tel">
+      <input name="email" type="email" required placeholder="E-mail" autocomplete="email">
+      <input name="cep" placeholder="CEP (opcional)" inputmode="numeric">
+      <button class="btn btn-lime">Reservar meu aparelho →</button>
+      <p class="secure">🔒 Seus dados estão protegidos. Sem compromisso até a aprovação.</p>
+    </form>
+  </div>
+</div>
+
+<!-- Pop-up de saída -->
+<div class="modal" id="xModal" role="dialog" aria-modal="true" aria-label="Cupom de desconto">
+  <div class="mbox exit"><button class="mclose" data-close>×</button>
+    <p style="font-weight:700;color:var(--muted)">Espera! Antes de sair…</p>
+    <div class="big">10% OFF</div>
+    <p>na sua primeira mensalidade com o cupom:</p>
+    <div class="coupon">TROCA10</div>
+    <button class="btn btn-violet" style="width:100%" id="useCoupon">Usar cupom agora</button>
+  </div>
+</div>
+
+<script>
+/* ======= CONFIGURAÇÃO: edite aqui ======= */
+const WHATSAPP = '5500000000000'; // número com DDI e DDD, só dígitos
+const PRODUCTS = [
+  // price = parcela mensal no plano de 24 meses; o plano de 12 meses fica ~18% mais caro
+  {id:1,cat:'phone',name:'Smartphone Pro Max',spec:'6.9" · 256GB · Câmera tripla 48MP',price:229.9,old:399.9,top:true,c1:'#5b3df5',c2:'#c56bff',stock:4,colors:['Titânio','Preto','Azul'],storage:['256GB','512GB','1TB']},
+  {id:2,cat:'phone',name:'Smartphone Ultra S',spec:'6.8" · 512GB · Caneta inclusa',price:199.9,old:339.9,c1:'#1d1840',c2:'#5a6bff',colors:['Grafite','Prata'],storage:['256GB','512GB']},
+  {id:3,cat:'phone',name:'Smartphone Lite',spec:'6.1" · 128GB · 5G',price:99.9,old:159.9,c1:'#ff7a9a',c2:'#ffd36b',colors:['Rosa','Branco','Preto'],storage:['128GB','256GB']},
+  {id:4,cat:'laptop',name:'Notebook Air 13"',spec:'Chip M · 16GB RAM · SSD 512GB',price:289.9,old:469.9,top:true,c1:'#c9d2e3',c2:'#7d8bb0',stock:3,colors:['Prata','Meia-noite'],storage:['512GB','1TB']},
+  {id:5,cat:'laptop',name:'Notebook Gamer 16"',spec:'RTX · 32GB RAM · 1TB · 165Hz',price:349.9,old:579.9,c1:'#13a26b',c2:'#1d1840',colors:['Preto'],storage:['1TB','2TB']},
+  {id:6,cat:'console',name:'Console Next Gen',spec:'4K 120fps · 1TB · 1 controle',price:149.9,old:239.9,top:true,c1:'#ffffff',c2:'#5b3df5',colors:['Branco','Preto'],storage:['1TB','2TB']},
+  {id:7,cat:'console',name:'Console Portátil',spec:'OLED 7" · 64GB · Dock',price:79.9,old:129.9,c1:'#ff4d6d',c2:'#3db7ff',colors:['Neon','Branco'],storage:['64GB','256GB']},
+  {id:8,cat:'tablet',name:'Tablet Pro 11"',spec:'Tela 120Hz · 256GB · Wi-Fi',price:169.9,old:279.9,c1:'#8a4dff',c2:'#3db7ff',stock:6,colors:['Cinza','Prata'],storage:['256GB','512GB']},
+  {id:9,cat:'watch',name:'Smartwatch Series',spec:'GPS · Saúde 24h · 45mm',price:69.9,old:109.9,c1:'#c6f432',c2:'#13a26b',colors:['Meia-noite','Estelar'],storage:['41mm','45mm']},
+  {id:10,cat:'tv',name:'Smart TV 65" 4K',spec:'QLED · 120Hz · HDR10+',price:189.9,old:319.9,c1:'#1d1840',c2:'#8a4dff',colors:['Preto'],storage:['55"','65"','75"']},
+  {id:11,cat:'tablet',name:'Tablet Essencial 10"',spec:'64GB · Wi-Fi · Caneta compatível',price:69.9,old:99.9,c1:'#ffd36b',c2:'#ff7a9a',colors:['Azul','Rosa'],storage:['64GB','128GB']},
+  {id:12,cat:'watch',name:'Fone Pro com ANC',spec:'Cancelamento de ruído · USB-C',price:39.9,old:64.9,c1:'#ffffff',c2:'#c9d2e3',colors:['Branco'],storage:['Padrão']},
+];
+const CITIES = ['São Paulo','Rio de Janeiro','Belo Horizonte','Curitiba','Porto Alegre','Salvador','Recife','Fortaleza','Brasília','Goiânia'];
+/* ======================================== */
+
+const $ = (s, el = document) => el.querySelector(s);
+const brl = v => v.toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
+let term = 24, cat = 'all', coupon = false;
+const monthly = (p, t = term) => p.price * (t === 12 ? 1.18 : 1) * (coupon ? .9 : 1);
+const art = p => `<div class="dv dv-${p.cat === 'watch' && /Fone/.test(p.name) ? 'console' : p.cat}" style="--c1:${p.c1};--c2:${p.c2}"></div>`;
+const bg = p => `background:linear-gradient(160deg,${p.c1}22,${p.c2}33)`;
+
+function render() {
+  const list = PRODUCTS.filter(p => cat === 'all' || p.cat === cat);
+  $('#grid').innerHTML = list.map(p => {
+    const off = Math.round((1 - p.price / p.old) * 100);
+    return `<article class="card reveal in">
+      <div class="badges"><span class="tag b-off">-${off}%</span>${p.top ? '<span class="tag b-top">MAIS ASSINADO</span>' : ''}</div>
+      <div class="thumb" style="${bg(p)}">${art(p)}</div>
+      <h3>${p.name}</h3><div class="spec">${p.spec}</div>
+      ${p.stock ? `<div class="stock-left">⚡ Restam ${p.stock} unidades</div>` : ''}
+      <div class="price-old">${brl(p.old * (term === 12 ? 1.18 : 1))}/mês</div>
+      <div class="price">${brl(monthly(p))}<small>/mês</small></div>
+      <div class="price-note">Plano ${term} meses · seguro incluso</div>
+      <button class="btn btn-violet" data-open="${p.id}">Assinar agora</button>
+    </article>`;
+  }).join('');
+  const min = Math.min(...PRODUCTS.map(p => monthly(p)));
+  $('#stickyPrice').textContent = brl(min) + '/mês';
+}
+
+$('#cats').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  cat = b.dataset.cat;
+  document.querySelectorAll('#cats button').forEach(x => x.classList.toggle('on', x === b));
+  render();
+});
+document.querySelectorAll('[data-cat]').forEach(a => a.tagName === 'A' && a.addEventListener('click', () => {
+  const b = $(`#cats button[data-cat="${a.dataset.cat}"]`); b && b.click(); $('#navLinks').classList.remove('open');
+}));
+$('#termToggle').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  term = +b.dataset.term;
+  document.querySelectorAll('#termToggle button').forEach(x => x.classList.toggle('on', x === b));
+  render();
+});
+
+/* Modal do produto */
+let cur = null, sel = {};
+function openProduct(id) {
+  cur = PRODUCTS.find(p => p.id === id);
+  sel = {color: cur.colors[0], storage: cur.storage[0], term};
+  drawProduct(); openModal('#pModal');
+}
+function drawProduct() {
+  const p = cur, mult = 1 + p.storage.indexOf(sel.storage) * .15;
+  const m = monthly(p, sel.term) * mult;
+  $('#pBody').innerHTML = `<div class="pd">
+    <div class="pd-art" style="${bg(p)}"><div style="transform:scale(1.6)">${art(p)}</div></div>
+    <div class="pd-info">
+      ${p.top ? '<span class="tag b-top">MAIS ASSINADO</span>' : '<span class="tag b-stock">● Pronta entrega</span>'}
+      <h3 style="margin-top:10px">${p.name}</h3><div style="color:var(--muted)">${p.spec}</div>
+      <div class="opt-label">Cor: ${sel.color}</div>
+      <div class="opts">${p.colors.map(c => `<button class="${c === sel.color ? 'on' : ''}" data-k="color" data-v="${c}">${c}</button>`).join('')}</div>
+      <div class="opt-label">Versão</div>
+      <div class="opts">${p.storage.map(s => `<button class="${s === sel.storage ? 'on' : ''}" data-k="storage" data-v="${s}">${s}</button>`).join('')}</div>
+      <div class="opt-label">Plano</div>
+      <div class="opts">${[24, 12].map(t => `<button class="${t === sel.term ? 'on' : ''}" data-k="term" data-v="${t}">${t} meses<small>${brl(monthly(p, t) * mult)}/mês</small></button>`).join('')}</div>
+      <div class="pd-total"><div class="price-old">${brl(p.old * mult * (sel.term === 12 ? 1.18 : 1))}/mês</div><div class="price">${brl(m)}<small>/mês</small></div>
+      <div class="price-note" style="margin:0">${coupon ? 'Cupom TROCA10 aplicado · ' : ''}Cobrança mensal, sem usar o limite total</div></div>
+      <button class="btn btn-lime" style="width:100%" id="goLead">Continuar assinatura →</button>
+      <ul class="pd-incl"><li>Seguro contra roubo e quebra</li><li>Assistência técnica inclusa</li><li>Frete grátis para todo o Brasil</li><li>Troca por um modelo novo em 12 meses</li></ul>
+    </div></div>`;
+}
+$('#pBody').addEventListener('click', e => {
+  const b = e.target.closest('[data-k]');
+  if (b) { sel[b.dataset.k] = b.dataset.k === 'term' ? +b.dataset.v : b.dataset.v; drawProduct(); return; }
+  if (e.target.id === 'goLead') {
+    const mult = 1 + cur.storage.indexOf(sel.storage) * .15;
+    sel.monthly = monthly(cur, sel.term) * mult;
+    $('#leadSub').textContent = `${cur.name} · ${sel.color} · ${sel.storage} · ${sel.term}x de ${brl(sel.monthly)}`;
+    closeModal('#pModal'); openModal('#fModal');
+    track('InitiateCheckout', {value: sel.monthly, content_name: cur.name});
+  }
+});
+document.addEventListener('click', e => {
+  const o = e.target.closest('[data-open]'); if (o) openProduct(+o.dataset.open);
+  if (e.target.matches('[data-close]') || e.target.classList.contains('modal')) closeModal(e.target.closest('.modal'));
+  const w = e.target.closest('.js-wa'); if (w) { e.preventDefault(); window.open(`https://wa.me/${WHATSAPP}?text=${encodeURIComponent('Olá! Quero saber mais sobre a assinatura de eletrônicos.')}`, '_blank'); }
+});
+function openModal(s) { $(s).classList.add('open'); document.body.style.overflow = 'hidden'; }
+function closeModal(el) { el = typeof el === 'string' ? $(el) : el; el && el.classList.remove('open'); if (!document.querySelector('.modal.open')) document.body.style.overflow = ''; }
+document.addEventListener('keydown', e => e.key === 'Escape' && document.querySelectorAll('.modal.open').forEach(closeModal));
+
+/* Lead → WhatsApp (troque por seu CRM/checkout se quiser) */
+$('#leadForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(e.target));
+  const prod = cur ? `${cur.name} (${sel.color}, ${sel.storage}) – plano ${sel.term} meses – ${brl(sel.monthly)}/mês` : 'a definir';
+  const msg = `Olá! Quero assinar:\n📱 ${prod}\n👤 ${d.nome}\n📧 ${d.email}${d.cep ? `\n📍 CEP ${d.cep}` : ''}${coupon ? '\n🎟️ Cupom TROCA10' : ''}`;
+  track('Lead', {value: sel.monthly || 0});
+  window.open(`https://wa.me/${WHATSAPP}?text=${encodeURIComponent(msg)}`, '_blank');
+  closeModal('#fModal'); e.target.reset();
+});
+function track(ev, data) { window.fbq && fbq('track', ev, data); window.gtag && gtag('event', ev, data); }
+
+/* Contagem regressiva (até a meia-noite) */
+function tick() {
+  const n = new Date(), end = new Date(n); end.setHours(24, 0, 0, 0);
+  let s = Math.floor((end - n) / 1000);
+  const h = String(Math.floor(s / 3600)).padStart(2, '0'), m = String(Math.floor(s % 3600 / 60)).padStart(2, '0'), ss = String(s % 60).padStart(2, '0');
+  $('#cd').innerHTML = `<span>${h}</span>:<span>${m}</span>:<span>${ss}</span>`;
+}
+tick(); setInterval(tick, 1000);
+
+/* Calculadora */
+function calc() {
+  const v = +$('#calcR').value, seg = v * .15 * 2, des = v * .45;
+  const subCost = v * .033 * 24;
+  $('#calcV').textContent = brl(v).replace(',00', '');
+  $('#cSeg').textContent = brl(seg); $('#cDes').textContent = brl(des);
+  $('#cBuy').textContent = brl(v + seg + des); $('#cSub').textContent = brl(subCost);
+  $('#cSave').textContent = brl(Math.max(0, v + seg + des - subCost));
+}
+$('#calcR').addEventListener('input', calc); calc();
+
+/* CEP */
+$('#cepForm').addEventListener('submit', e => {
+  e.preventDefault(); const c = $('#cepIn').value.replace(/\D/g, '');
+  showToast(c.length === 8 ? `✅ Entregamos no CEP ${c.slice(0,5)}-${c.slice(5)} com frete grátis!` : 'Digite um CEP válido com 8 números.');
+});
+$('#cepIn').addEventListener('input', e => { let v = e.target.value.replace(/\D/g, '').slice(0, 8); e.target.value = v.length > 5 ? v.slice(0,5) + '-' + v.slice(5) : v; });
+
+/* Avisos de prova social: no ar mostram mensagens genéricas, sem inventar pedidos.
+   Para mostrar pedidos reais, ligue no seu backend. */
+let tIdx = 0;
+const TIPS = ['🚚 Frete grátis para todo o Brasil', '🛡️ Seguro contra roubo e quebra incluso', '🔄 Troque por um modelo novo em 12 meses', '💬 Dúvidas? Fale com a gente no WhatsApp'];
+function showToast(txt) { $('#toastTxt').textContent = txt; $('#toast').classList.add('show'); clearTimeout(showToast.t); showToast.t = setTimeout(() => $('#toast').classList.remove('show'), 4500); }
+setTimeout(function loop() { showToast(TIPS[tIdx++ % TIPS.length]); setTimeout(loop, 18000); }, 9000);
+
+/* Barra fixa no celular */
+addEventListener('scroll', () => $('#sticky').classList.toggle('show', scrollY > 600), {passive: true});
+
+/* Pop-up de saída (1x por sessão) */
+const exitOnce = () => { if (sessionStorage.x || document.querySelector('.modal.open')) return; sessionStorage.x = 1; openModal('#xModal'); };
+document.addEventListener('mouseout', e => { if (!e.relatedTarget && e.clientY < 10) exitOnce(); });
+setTimeout(() => matchMedia('(max-width:820px)').matches && exitOnce(), 45000);
+$('#useCoupon').addEventListener('click', () => { coupon = true; render(); closeModal('#xModal'); showToast('🎟️ Cupom TROCA10 aplicado! Preços atualizados.'); $('#produtos').scrollIntoView(); });
+
+/* Menu mobile, animação ao rolar, ano */
+$('#burger').addEventListener('click', () => $('#navLinks').classList.toggle('open'));
+const io = new IntersectionObserver(es => es.forEach(x => x.isIntersecting && (x.target.classList.add('in'), io.unobserve(x.target))), {threshold: .12});
+document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+$('#yr').textContent = new Date().getFullYear();
+render();
+</script>
+</body>
+</html>
