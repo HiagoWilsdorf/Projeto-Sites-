@@ -58,3 +58,12 @@ test('planos diários: R$ 500 + 35% em 10× de R$ 68 e 20× de R$ 34 (arredondad
   // sem arredondar, 20× ficaria 33,75
   assert.strictEqual(F.buildSchedule({ ...base, count: 20, roundUp: false })[0].amount_cents, 3375);
 });
+
+test('mensagens: {a|b} sorteia uma opção e {variavel} é substituída', () => {
+  const M = require('../src/messaging');
+  const tpl = '{Oi|Olá|Bom dia}, {primeiro_nome}! {☀️|}';
+  assert.strictEqual(M.render(tpl, { primeiro_nome: 'Ana' }, () => 0), 'Oi, Ana! ☀️');
+  assert.strictEqual(M.render(tpl, { primeiro_nome: 'Ana' }, () => 0.99), 'Bom dia, Ana! ');
+  assert.strictEqual(M.render('{x} {desconhecida}', { x: 'a|b' }), 'a|b {desconhecida}');
+  assert.ok(M.needsPacing({ wa_provider: 'zapi' }) && !M.needsPacing({ wa_provider: 'manual' }));
+});

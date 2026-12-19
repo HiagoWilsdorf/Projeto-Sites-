@@ -90,10 +90,26 @@ async function runAutomations(db, opts = {}) {
 
   const cache = { s: new Map(), c: new Map(), l: new Map() };
   const memo = async (map, key, fn) => { if (!map.has(key)) map.set(key, await fn()); return map.get(key); };
+  // Anti-bloqueio: com provedores não oficiais (Z-API/Evolution) as mensagens saem espaçadas por
+  // uma pausa aleatória, como uma pessoa enviando. Se o tempo da execução acabar, o restante fica
+  // para a próxima execução do dia (nada é enviado em dobro: cada mensagem tem chave única).
+  const started = Date.now();
+  const budget = opts.timeBudgetMs ?? Infinity;
+  const pauseMin = Math.max(0, Number(g.wa_pause_min_seconds ?? 8)) * 1000;
+  const pauseMax = Math.max(pauseMin, Number(g.wa_pause_max_seconds ?? 20) * 1000);
+  const sleep = opts.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  let pacedSends = 0;
+  summary.deferred = 0;
   const deliver = async (args, previewLabel) => {
     if (opts.dryRun) {
       summary.preview.push({ rule: previewLabel, client: args.client.name, owner_id: args.ownerId, installment_id: args.installmentId, channel: args.channel, body: args.body });
       return;
+    }
+    if (args.channel === 'whatsapp' && M.needsPacing(args.settings)) {
+      const wait = pacedSends ? pauseMin + Math.random() * (pauseMax - pauseMin) : 0;
+      if (Date.now() - started + wait > budget) { summary.deferred++; return; }
+      if (wait) await sleep(wait);
+      pacedSends++;
     }
     const msg = await M.dispatch(db, args);
     if (!msg) return;

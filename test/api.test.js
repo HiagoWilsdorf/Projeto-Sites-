@@ -358,7 +358,7 @@ test('empréstimo diário: parcelas sem domingo, 1 cobrança por cliente por dia
     assert.strictEqual(run1.created, 1, JSON.stringify(run1));
     const msgs = (await admin('GET', '/api/messages?status=pending_manual')).data;
     assert.strictEqual(msgs.length, 1);
-    assert.ok(msgs[0].body.includes('Em atraso') && msgs[0].body.includes('Total para ficar em dia'), msgs[0].body);
+    assert.ok(msgs[0].body.includes('Em atraso') && /(Total para ficar em dia|Valor para ficar em dia|Total de hoje): \*R\$/.test(msgs[0].body), msgs[0].body);
     assert.strictEqual((await runAutomations(t.db, { force: true })).created, 0, 'não repete no mesmo dia');
 
     // Cobrança do dia agrupada por cliente

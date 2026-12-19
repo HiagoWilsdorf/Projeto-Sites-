@@ -16,9 +16,19 @@ function waLink(phone, text, cc) {
   return `https://wa.me/${normalizePhone(phone, cc)}?text=${encodeURIComponent(text || '')}`;
 }
 
-function render(body, ctx) {
-  return String(body || '').replace(/\{(\w+)\}/g, (m, k) => (k in ctx ? ctx[k] : m));
+/**
+ * Monta o texto: {variavel} vira o valor e {Oi|Olá|Bom dia} sorteia uma das opções,
+ * para que as mensagens automáticas não saiam todas idênticas (reduz risco de bloqueio).
+ */
+function render(body, ctx, rand = Math.random) {
+  return String(body || '')
+    .replace(/\{([^{}\n]*\|[^{}\n]*)\}/g, (m, opts) => { const o = opts.split('|'); return o[Math.floor(rand() * o.length)]; })
+    .replace(/\{(\w+)\}/g, (m, k) => (k in ctx ? ctx[k] : m));
 }
+
+/** Provedores não oficiais (via WhatsApp Web): precisam de envio espaçado para parecer uso humano. */
+const UNOFFICIAL = new Set(['zapi', 'evolution']);
+const needsPacing = (s) => UNOFFICIAL.has(s?.wa_provider);
 
 /** URL pública do site (para links de cadastro). */
 function siteUrl(fallback) {
@@ -108,12 +118,12 @@ async function sendWhatsApp(s, phone, text) {
     }
     case 'evolution': {
       const { base, inst, headers } = evo(s);
-      const d = await requestJSON(`${base}/message/sendText/${inst}`, { body: { number, text }, headers });
+      const d = await requestJSON(`${base}/message/sendText/${inst}`, { body: { number, text, delay: 2500 }, headers }); // delay = "digitando…" antes de enviar
       return { status: 'sent', providerId: d?.key?.id };
     }
     case 'zapi': {
       const { base, headers } = zapi(s);
-      const d = await requestJSON(`${base}/send-text`, { body: { phone: number, message: text }, headers });
+      const d = await requestJSON(`${base}/send-text`, { body: { phone: number, message: text, delayTyping: 3 }, headers }); // mostra "digitando…"
       return { status: 'sent', providerId: d?.messageId || d?.id };
     }
     case 'webhook': {
@@ -298,6 +308,7 @@ async function connectionQR(s) {
 }
 
 module.exports = {
+  needsPacing,
   normalizePhone, waLink, render, siteUrl, applicationLink, loanBalance, buildContext, sendWhatsApp, dispatch,
   parseInbound, handleInbound, botReply, connectionStatus, connectionQR,
 };

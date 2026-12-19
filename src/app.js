@@ -117,7 +117,8 @@ function createApp(opts = {}) {
   app.get('/api/cron/automations', async (req, res) => {
     const secret = process.env.CRON_SECRET;
     if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.sendStatus(401);
-    res.json(await runAutomations(db, { force: true, cron: true }));
+    // Limite de ~4 min por execução (a Vercel encerra em 5); o que sobrar sai na execução seguinte.
+    res.json(await runAutomations(db, { force: true, cron: true, timeBudgetMs: 240000 }));
   });
 
   app.get('/api/cron/backup', async (req, res) => {

@@ -268,7 +268,7 @@ const DEFAULT_TEMPLATES = [
   ['Recibo de pagamento',
     'Olá {primeiro_nome}! Confirmamos o recebimento de {valor_pago} referente à parcela {parcela}. Saldo devedor restante: {saldo_devedor}. Obrigado!\n\n{empresa}'],
   ['Cobrança diária',
-    'Bom dia, {primeiro_nome}! ☀️\n\n{resumo_hoje}\n\nTotal para ficar em dia: *{total_em_dia}*\nChave PIX: {pix}\n\nDepois de pagar, envie o comprovante por aqui. Obrigado!\n{empresa}'],
+    '{Bom dia|Olá|Oi|Bom dia, tudo bem}, {primeiro_nome}! {☀️|🙂|👋|}\n\n{resumo_hoje}\n\n{Total para ficar em dia|Valor para ficar em dia|Total de hoje}: *{total_em_dia}*\nChave PIX: {pix}\n\n{Depois de pagar, envie o comprovante por aqui.|Assim que pagar, me mande o comprovante por aqui.|Após o pagamento, envie o comprovante aqui, por favor.} {Obrigado!|Obrigado 🙏|Valeu!}\n{empresa}'],
 ];
 
 const DEFAULT_RULES = [
@@ -311,7 +311,9 @@ const DEFAULT_SETTINGS = {
   msg_rejected: 'Olá {primeiro_nome}. Após análise, infelizmente não poderemos seguir com seu pedido neste momento.\n\n{empresa}',
   // Empréstimo diário
   daily_digest_enabled: '1',      // 1 mensagem por cliente por dia (parcela do dia + atrasos) nos empréstimos diários
-  skip_sunday_messages: '1',      // não enviar cobranças automáticas aos domingos
+  skip_sunday_messages: '1',
+  wa_pause_min_seconds: '8',     // Z-API/Evolution: pausa aleatória entre mensagens automáticas (anti-bloqueio)
+  wa_pause_max_seconds: '20',      // não enviar cobranças automáticas aos domingos
   default_frequency: 'daily',
   default_method: 'flat_total',
   default_rate: '35',

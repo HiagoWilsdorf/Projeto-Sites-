@@ -1434,7 +1434,13 @@ async function pageSettings(main, query) {
     <div class="card"><h2>Empréstimo diário</h2>
       <label class="check"><input type="checkbox" name="daily_digest_enabled" ${g.daily_digest_enabled === '1' ? 'checked' : ''}> Uma mensagem por dia para cada cliente (parcela do dia + atrasos), em vez de uma por parcela</label>
       <label class="check"><input type="checkbox" name="skip_sunday_messages" ${g.skip_sunday_messages === '1' ? 'checked' : ''}> Não enviar cobranças automáticas aos domingos</label>
-      <p class="small muted">O texto da mensagem diária é o modelo "Cobrança diária", em Automações.</p>
+      <p class="small muted">O texto da mensagem diária é o modelo "Cobrança diária", em Automações. Use {Oi|Olá|Bom dia} no texto para o sistema sortear uma das opções e as mensagens não saírem todas iguais.</p>
+      <h3 style="margin:16px 0 8px">Proteção contra bloqueio (Z-API / Evolution)</h3>
+      <div class="form-grid">
+        <div class="field"><label>Pausa mínima entre mensagens (s)</label><input type="number" min="0" max="120" name="wa_pause_min_seconds" value="${esc(g.wa_pause_min_seconds ?? '8')}"></div>
+        <div class="field"><label>Pausa máxima (s)</label><input type="number" min="0" max="120" name="wa_pause_max_seconds" value="${esc(g.wa_pause_max_seconds ?? '20')}"></div>
+      </div>
+      <div class="hint">As cobranças automáticas saem uma de cada vez, com pausa aleatória e "digitando…". O que não couber na execução das 8h30 sai às 9h30.</div>
       <h3 style="margin:16px 0 8px">Padrões do novo empréstimo</h3>
       <div class="form-grid">
         <div class="field"><label>Frequência</label><select name="default_frequency">${Object.entries(FREQ).map(([k, v]) => `<option value="${k}" ${k === g.default_frequency ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
