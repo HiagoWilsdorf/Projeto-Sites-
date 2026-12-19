@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trocca — Assine eletrônicos novos com seguro e troca anual</title>
+<meta name="claude:search" content="Landing page de loja de assinatura de eletrônicos com catálogo de smartphones, notebooks, consoles e tablets por mensalidade. O visitante filtra produtos, escolhe plano de 12 ou 24 meses, vê o preço mensal e envia o pedido pelo WhatsApp. Visual roxo escuro com verde-limão, estilo e-commerce de alta conversão.">
 <meta name="description" content="Assine smartphones, notebooks, consoles e tablets novos com parcelas que cabem no mês, seguro contra roubo e quebra, frete grátis e troca por um modelo novo em 12 meses.">
 <meta name="theme-color" content="#1b1446">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -636,8 +637,9 @@ $('#pBody').addEventListener('click', e => {
 document.addEventListener('click', e => {
   const o = e.target.closest('[data-open]'); if (o) openProduct(+o.dataset.open);
   if (e.target.matches('[data-close]') || e.target.classList.contains('modal')) closeModal(e.target.closest('.modal'));
-  const w = e.target.closest('.js-wa'); if (w) { e.preventDefault(); window.open(`https://wa.me/${WHATSAPP}?text=${encodeURIComponent('Olá! Quero saber mais sobre a assinatura de eletrônicos.')}`, '_blank'); }
+
 });
+document.querySelectorAll('.js-wa').forEach(a => { a.href = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent('Olá! Quero saber mais sobre a assinatura de eletrônicos.')}`; a.target = '_blank'; a.rel = 'noopener'; });
 function openModal(s) { $(s).classList.add('open'); document.body.style.overflow = 'hidden'; }
 function closeModal(el) { el = typeof el === 'string' ? $(el) : el; el && el.classList.remove('open'); if (!document.querySelector('.modal.open')) document.body.style.overflow = ''; }
 document.addEventListener('keydown', e => e.key === 'Escape' && document.querySelectorAll('.modal.open').forEach(closeModal));
@@ -649,8 +651,12 @@ $('#leadForm').addEventListener('submit', e => {
   const prod = cur ? `${cur.name} (${sel.color}, ${sel.storage}) – plano ${sel.term} meses – ${brl(sel.monthly)}/mês` : 'a definir';
   const msg = `Olá! Quero assinar:\n📱 ${prod}\n👤 ${d.nome}\n📧 ${d.email}${d.cep ? `\n📍 CEP ${d.cep}` : ''}${coupon ? '\n🎟️ Cupom TROCA10' : ''}`;
   track('Lead', {value: sel.monthly || 0});
-  window.open(`https://wa.me/${WHATSAPP}?text=${encodeURIComponent(msg)}`, '_blank');
-  closeModal('#fModal'); e.target.reset();
+  const url = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(msg)}`;
+  e.target.reset();
+  $('#leadSub').innerHTML = '';
+  $('#leadSub').append('Pedido pronto! Toque abaixo para enviar pelo WhatsApp e finalizar.');
+  const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.className = 'btn btn-violet'; a.style.cssText = 'width:100%;margin-top:12px'; a.textContent = 'Enviar pedido no WhatsApp →';
+  $('#leadSub').after(a);
 });
 function track(ev, data) { window.fbq && fbq('track', ev, data); window.gtag && gtag('event', ev, data); }
 
@@ -692,7 +698,8 @@ setTimeout(function loop() { showToast(TIPS[tIdx++ % TIPS.length]); setTimeout(l
 addEventListener('scroll', () => $('#sticky').classList.toggle('show', scrollY > 600), {passive: true});
 
 /* Pop-up de saída (1x por sessão) */
-const exitOnce = () => { if (sessionStorage.x || document.querySelector('.modal.open')) return; sessionStorage.x = 1; openModal('#xModal'); };
+let exitShown = false;
+const exitOnce = () => { let seen = exitShown; try { seen = seen || sessionStorage.x; sessionStorage.x = 1; } catch (_) {} if (seen || document.querySelector('.modal.open')) return; exitShown = true; openModal('#xModal'); };
 document.addEventListener('mouseout', e => { if (!e.relatedTarget && e.clientY < 10) exitOnce(); });
 setTimeout(() => matchMedia('(max-width:820px)').matches && exitOnce(), 45000);
 $('#useCoupon').addEventListener('click', () => { coupon = true; render(); closeModal('#xModal'); showToast('🎟️ Cupom TROCA10 aplicado! Preços atualizados.'); $('#produtos').scrollIntoView(); });
