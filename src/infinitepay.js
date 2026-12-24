@@ -36,7 +36,7 @@ function phoneE164(phone, cc = '55') {
 }
 
 /** Cria um link de pagamento. Retorna a URL. */
-async function createLink(s, { amountCents, description, orderNsu, webhookUrl, redirectUrl, customer }) {
+async function createLink(s, { amountCents, description, orderNsu, webhookUrl, redirectUrl, customer, validUntil }) {
   const body = {
     handle: handleOf(s),
     items: [{ quantity: 1, price: amountCents, description: String(description).slice(0, 120) }],
@@ -46,6 +46,11 @@ async function createLink(s, { amountCents, description, orderNsu, webhookUrl, r
   if (redirectUrl) body.redirect_url = redirectUrl;
   if (customer?.name || customer?.phone) {
     body.customer = { name: customer.name || undefined, phone_number: phoneE164(customer.phone, s.default_country_code) };
+  }
+  // Com a chave da API: só Pix, um pagamento por link e link válido só no dia da cobrança.
+  if (s.infinitepay_api_key) {
+    body.options = { payment_methods_enabled: ['pix'], single_payment: true };
+    if (validUntil && new Date(validUntil) > new Date(Date.now() + 5 * 60000)) body.options.valid_until = validUntil;
   }
   const d = await call('/links', body, s.infinitepay_api_key || undefined);
   const url = d.url || d.link || d.checkout_url;
@@ -78,6 +83,7 @@ async function dailyCharge(db, { client, settings, today, amountCents, siteUrl, 
       webhookUrl: `${siteUrl}/api/webhooks/infinitepay`,
       redirectUrl: `${siteUrl}/api/public/infinitepay/retorno`,
       customer: { name: client.name, phone: client.phone },
+      validUntil: `${today}T23:59:59-03:00`,
     });
     // Valor novo no mesmo dia (ex.: pagou parte em dinheiro): o link antigo deixa de valer para o sistema.
     await db.query("UPDATE charges SET status='replaced' WHERE client_id=$1 AND day=$2 AND status='open'", [client.id, today]);

@@ -67,3 +67,20 @@ test('mensagens: {a|b} sorteia uma opção e {variavel} é substituída', () => 
   assert.strictEqual(M.render('{x} {desconhecida}', { x: 'a|b' }), 'a|b {desconhecida}');
   assert.ok(M.needsPacing({ wa_provider: 'zapi' }) && !M.needsPacing({ wa_provider: 'manual' }));
 });
+
+test('InfinitePay: com chave da API o link pede só Pix, pagamento único e validade no dia', async () => {
+  const IP = require('../src/infinitepay');
+  const realFetch = global.fetch;
+  let sent;
+  global.fetch = async (url, init) => { sent = { url: String(url), headers: init.headers, body: JSON.parse(init.body) }; return new Response(JSON.stringify({ url: 'https://checkout.infinitepay.io/x/abc' }), { status: 200 }); };
+  try {
+    const future = new Date(Date.now() + 3600e3).toISOString();
+    const url = await IP.createLink({ infinitepay_handle: '$Loja', infinitepay_api_key: 'inchk_teste' }, { amountCents: 6800, description: 'Parcela', orderNsu: 'o1', validUntil: future });
+    assert.strictEqual(url, 'https://checkout.infinitepay.io/x/abc');
+    assert.strictEqual(sent.headers['X-Api-Key'], 'inchk_teste');
+    assert.strictEqual(sent.body.handle, 'loja');
+    assert.deepStrictEqual(sent.body.options, { payment_methods_enabled: ['pix'], single_payment: true, valid_until: future });
+    await IP.createLink({ infinitepay_handle: 'loja' }, { amountCents: 6800, description: 'Parcela', orderNsu: 'o2' });
+    assert.strictEqual(sent.body.options, undefined, 'sem chave: sem opções');
+  } finally { global.fetch = realFetch; }
+});
