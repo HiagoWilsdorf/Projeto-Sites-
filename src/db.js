@@ -271,6 +271,7 @@ CREATE TABLE IF NOT EXISTS charges (
   paid_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_charges_client_day ON charges(client_id, day);
+ALTER TABLE charges ADD COLUMN IF NOT EXISTS price_cents INTEGER;
 `;
 
 const DEFAULT_TEMPLATES = [

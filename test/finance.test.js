@@ -75,15 +75,22 @@ test('InfinitePay: com chave da API o link pede só Pix, pagamento único e vali
   global.fetch = async (url, init) => { sent = { url: String(url), headers: init.headers, body: JSON.parse(init.body) }; return new Response(JSON.stringify({ url: 'https://checkout.infinitepay.io/x/abc' }), { status: 200 }); };
   try {
     const future = new Date(Date.now() + 3600e3).toISOString();
-    const url = await IP.createLink({ infinitepay_handle: '$Loja', infinitepay_api_key: 'inchk_teste' }, { amountCents: 6800, description: 'Parcela', orderNsu: 'o1', validUntil: future });
-    assert.strictEqual(url, 'https://checkout.infinitepay.io/x/abc');
+    const r = await IP.createLink({ infinitepay_handle: '$Loja', infinitepay_api_key: 'inchk_teste' }, { amountCents: 6800, description: 'Parcela', orderNsu: 'o1', validUntil: future });
+    assert.deepStrictEqual(r, { url: 'https://checkout.infinitepay.io/x/abc', priceCents: 7556 });
+    assert.strictEqual(sent.body.items[0].price, 7556, 'cartão R$ 75,56');
+    assert.strictEqual(Math.round(7556 * 0.9), 6800, 'no Pix com 10% de desconto: R$ 68,00');
     assert.strictEqual(sent.headers['X-Api-Key'], 'inchk_teste');
     assert.strictEqual(sent.body.handle, 'loja');
-    assert.deepStrictEqual(sent.body.options, { payment_methods_enabled: ['pix'], single_payment: true, discounts: { pix: 0.01 }, valid_until: future });
+    assert.deepStrictEqual(sent.body.options, { payment_methods_enabled: ['pix'], single_payment: true, discounts: { pix: 10 }, valid_until: future });
     assert.strictEqual(IP.creditFor(6800, 6799), 6800, 'arredondamento do desconto mínimo conta como pago');
     assert.strictEqual(IP.creditFor(6800, 6800 + 300), 6800, 'juros do cartão não viram crédito extra');
     assert.strictEqual(IP.creditFor(6800, 6120), 6120, 'pagou menos: credita só o pago');
     await IP.createLink({ infinitepay_handle: 'loja' }, { amountCents: 6800, description: 'Parcela', orderNsu: 'o2' });
     assert.strictEqual(sent.body.options, undefined, 'sem chave: sem opções');
+    assert.strictEqual(sent.body.items[0].price, 6800, 'sem chave: preço = devido');
+    for (const a of [100, 3400, 6800, 12345, 999999]) {
+      const p = IP.linkPrice(a, { infinitepay_api_key: 'k' });
+      assert.ok(Math.round(p * 0.9) >= a && IP.creditFor(a, Math.round(p * 0.9)) === a && IP.creditFor(a, p) === a, `valor ${a}`);
+    }
   } finally { global.fetch = realFetch; }
 });

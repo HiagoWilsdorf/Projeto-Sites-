@@ -10,7 +10,16 @@ const crypto = require('node:crypto');
 const F = require('./finance');
 
 const API = 'https://api.checkout.infinitepay.io';
-const PIX_MIN_DISCOUNT = 0.01; // %
+const PIX_MIN_DISCOUNT = 0.01; // % — tolerância de arredondamento
+// Cartão mais caro, Pix no valor certo: o link sai com preço = devido ÷ 0,9 e 10% de desconto no Pix.
+// Ex.: devido R$ 68,00 → link R$ 75,56 → no Pix o cliente paga R$ 68,00; no cartão, R$ 75,56 (cobre a taxa).
+const PIX_DISCOUNT = 10; // %
+
+/** Preço do link para que o Pix (com o desconto) dê exatamente o valor devido. Sem chave da API não há opções → preço = devido. */
+function linkPrice(amountCents, s) {
+  if (!s?.infinitepay_api_key) return amountCents;
+  return Math.ceil((amountCents * 100) / (100 - PIX_DISCOUNT));
+}
 
 /** Quanto creditar: o valor da cobrança se o pago cobre (descontando o arredondamento do desconto mínimo). */
 function creditFor(amountCents, paidCents) {
@@ -43,11 +52,12 @@ function phoneE164(phone, cc = '55') {
   return `+${d}`;
 }
 
-/** Cria um link de pagamento. Retorna a URL. */
+/** Cria um link de pagamento para o valor devido. Retorna { url, priceCents } (preço do link, maior no cartão). */
 async function createLink(s, { amountCents, description, orderNsu, webhookUrl, redirectUrl, customer, validUntil }) {
+  const priceCents = linkPrice(amountCents, s);
   const body = {
     handle: handleOf(s),
-    items: [{ quantity: 1, price: amountCents, description: String(description).slice(0, 120) }],
+    items: [{ quantity: 1, price: priceCents, description: String(description).slice(0, 120) }],
     order_nsu: orderNsu,
   };
   if (webhookUrl) body.webhook_url = webhookUrl;
@@ -55,16 +65,15 @@ async function createLink(s, { amountCents, description, orderNsu, webhookUrl, r
   if (customer?.name || customer?.phone) {
     body.customer = { name: customer.name || undefined, phone_number: phoneE164(customer.phone, s.default_country_code) };
   }
-  // Com a chave da API: só Pix, um pagamento por link e link válido só no dia da cobrança.
+  // Com a chave da API: Pix com desconto exato (= valor devido), um pagamento por link, válido só no dia da cobrança.
   if (s.infinitepay_api_key) {
-    // discounts.pix mínimo: anula o desconto de 10% no Pix que vem ligado na conta (a API não aceita 0)
-    body.options = { payment_methods_enabled: ['pix'], single_payment: true, discounts: { pix: PIX_MIN_DISCOUNT } };
+    body.options = { payment_methods_enabled: ['pix'], single_payment: true, discounts: { pix: PIX_DISCOUNT } };
     if (validUntil && new Date(validUntil) > new Date(Date.now() + 5 * 60000)) body.options.valid_until = validUntil;
   }
   const d = await call('/links', body, s.infinitepay_api_key || undefined);
   const url = d.url || d.link || d.checkout_url;
   if (!url) throw new Error('A InfinitePay não devolveu o link de pagamento');
-  return url;
+  return { url, priceCents };
 }
 
 /** Confere na InfinitePay se o pagamento foi feito. */
@@ -85,7 +94,7 @@ async function dailyCharge(db, { client, settings, today, amountCents, siteUrl, 
   if (!create) return { url: '(o link de pagamento é gerado no envio)', preview: true };
   const orderNsu = `emp-${client.id}-${today.replace(/-/g, '')}-${crypto.randomBytes(4).toString('hex')}`;
   try {
-    const url = await createLink(settings, {
+    const { url, priceCents } = await createLink(settings, {
       amountCents,
       description: `${settings.business_name || 'Empréstimo'} — parcela(s) ${F.formatDateBR(today)}`,
       orderNsu,
@@ -96,12 +105,12 @@ async function dailyCharge(db, { client, settings, today, amountCents, siteUrl, 
     });
     // Valor novo no mesmo dia (ex.: pagou parte em dinheiro): o link antigo deixa de valer para o sistema.
     await db.query("UPDATE charges SET status='replaced' WHERE client_id=$1 AND day=$2 AND status='open'", [client.id, today]);
-    return await db.one(`INSERT INTO charges(owner_id, client_id, day, amount_cents, order_nsu, url) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-      [client.owner_id, client.id, today, amountCents, orderNsu, url]);
+    return await db.one(`INSERT INTO charges(owner_id, client_id, day, amount_cents, price_cents, order_nsu, url) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [client.owner_id, client.id, today, amountCents, priceCents, orderNsu, url]);
   } catch (e) {
     console.error('[infinitepay] link não gerado', e.message);
     return null;
   }
 }
 
-module.exports = { API, PIX_MIN_DISCOUNT, creditFor, handleOf, enabled, createLink, paymentCheck, dailyCharge };
+module.exports = { API, PIX_MIN_DISCOUNT, PIX_DISCOUNT, linkPrice, creditFor, handleOf, enabled, createLink, paymentCheck, dailyCharge };
