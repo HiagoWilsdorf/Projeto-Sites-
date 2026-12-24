@@ -53,6 +53,35 @@ async function buildDigest(db, { client, settings, today, rows, templateBody }) 
   return { body, loanId: loan.id, installmentId: first.id, pos };
 }
 
+const DEFAULT_SLOTS = [['07:00', 'Cobrança diária'], ['09:40', 'Cobrança diária — 2º aviso'], ['12:00', 'Cobrança diária — 3º aviso']];
+const SLOT_GRACE_MIN = 120; // um horário perdido (sistema fora do ar) ainda sai até 2h depois; depois disso, não
+
+/** Horários da cobrança diária, em ordem: [{ time:'07:00', template_id, template_name, body }]. */
+async function dailySlots(db, g) {
+  const templates = await db.query('SELECT id, name, body FROM templates ORDER BY id');
+  const byId = new Map(templates.map((t) => [t.id, t]));
+  let list = [];
+  try { list = JSON.parse(g.daily_slots || '[]'); } catch { list = []; }
+  if (!Array.isArray(list) || !list.length) {
+    list = DEFAULT_SLOTS.map(([time, name]) => ({ time, template_id: templates.find((t) => t.name === name)?.id }));
+  }
+  return list
+    .filter((x) => /^([01]\d|2[0-3]):[0-5]\d$/.test(x?.time) && byId.has(Number(x.template_id)))
+    .map((x) => { const t = byId.get(Number(x.template_id)); return { time: x.time, template_id: t.id, template_name: t.name, body: t.body }; })
+    .sort((a, b) => (a.time < b.time ? -1 : 1));
+}
+
+const toMin = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+/** Qual horário está valendo agora: o último que já passou (dentro da tolerância). */
+function activeSlot(slots, now, { strict = true } = {}) {
+  let idx = -1;
+  slots.forEach((s, i) => { if (s.time <= now) idx = i; });
+  if (idx < 0) return strict ? -1 : (slots.length ? 0 : -1);
+  if (strict && toMin(now) - toMin(slots[idx].time) > SLOT_GRACE_MIN) return -1;
+  return idx;
+}
+
 async function digestTemplate(db) {
   return (await db.one("SELECT body FROM templates WHERE name ILIKE 'Cobrança diária%' ORDER BY id LIMIT 1"))?.body
     || 'Olá {primeiro_nome}!\n\n{resumo_hoje}\n\nTotal para ficar em dia: {total_em_dia}\nPIX: {pix}\n\n{empresa}';
@@ -121,6 +150,13 @@ async function runAutomations(db, opts = {}) {
   };
 
   const digestOn = g.daily_digest_enabled === '1';
+  // Cobrança diária em horários: no agendamento (a cada 15 min) só envia quando um horário chegou.
+  const slots = await dailySlots(db, g);
+  const now = opts.now || F.nowTimeIn(g.timezone);
+  const slotIdx = opts.slotIndex ?? activeSlot(slots, now, { strict: !!opts.cron });
+  const slot = slots[slotIdx] || null;
+  summary.slot = slot ? `${slot.time} — ${slot.template_name}` : null;
+  if (opts.cron && !slot) { summary.skipped = `Fora dos horários de cobrança (agora ${now})`; return summary; }
   const dailyByClient = new Map();
 
   for (const inst of insts) {
@@ -155,18 +191,20 @@ async function runAutomations(db, opts = {}) {
 
   // Resumo diário: uma mensagem por cliente com empréstimo diário.
   if (dailyByClient.size) {
-    const tpl = await digestTemplate(db);
+    const tpl = slot ? slot.body : await digestTemplate(db);
+    // 1º horário mantém a chave antiga; os seguintes ganham :s2, :s3… (cada horário sai 1 vez por cliente por dia)
+    const suffix = slotIdx > 0 ? `:s${slotIdx + 1}` : '';
     for (const [clientId, rows] of dailyByClient) {
-      const key = `dg:c${clientId}:${today}`;
+      const key = `dg:c${clientId}:${today}${suffix}`;
       if (sentKeys.has(key)) continue;
       const client = await memo(cache.c, clientId, () => db.one('SELECT * FROM clients WHERE id=$1', [clientId]));
       const settings = await memo(cache.s, rows[0].owner_id, () => accountSettings(db, rows[0].owner_id));
       const d = await buildDigest(db, { client, settings, today, rows, templateBody: tpl });
       if (!d) continue;
-      await deliver({ ownerId: rows[0].owner_id, client, loanId: d.loanId, installmentId: d.installmentId, dedupeKey: key, channel: 'whatsapp', kind: 'daily', body: d.body, settings }, 'Cobrança diária');
+      await deliver({ ownerId: rows[0].owner_id, client, loanId: d.loanId, installmentId: d.installmentId, dedupeKey: key, channel: 'whatsapp', kind: 'daily', body: d.body, settings }, (slot ? slot.template_name : 'Cobrança diária'));
     }
   }
   return summary;
 }
 
-module.exports = { runAutomations, inWindow, dailyPosition, buildDigest, digestTemplate, digestVars };
+module.exports = { dailySlots, activeSlot, runAutomations, inWindow, dailyPosition, buildDigest, digestTemplate, digestVars };

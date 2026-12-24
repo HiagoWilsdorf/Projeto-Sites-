@@ -1028,13 +1028,18 @@ async function pageMessages(main, query) {
 // ---------- Automações ----------
 async function pageAutomations(main) {
   if (!isAdmin()) { main.innerHTML = '<div class="card empty">Somente a conta central edita as automações.</div>'; return; }
-  const [rules, templates, settings] = await Promise.all([api('GET', '/rules'), api('GET', '/templates'), api('GET', '/settings')]);
+  const [rules, templates, settings, slots] = await Promise.all([api('GET', '/rules'), api('GET', '/templates'), api('GET', '/settings'), api('GET', '/daily-slots')]);
   const reload = () => pageAutomations(main);
   const ruleDesc = (r) => r.trigger === 'before_due' ? `${r.days} dia(s) antes` : r.trigger === 'on_due' ? 'no dia' : `${r.days} dia(s) após${r.repeat_every ? `, repete a cada ${r.repeat_every} dia(s)${r.max_repeats ? ` (até ${r.max_repeats}x)` : ''}` : ''}`;
   main.innerHTML = `<div class="page-head"><div><h1>Automações</h1><div class="muted small">
-    ${settings.automations_enabled === '1' ? '✅ Ativas — as cobranças são enviadas automaticamente uma vez por dia (pela manhã), para todas as contas.' : '⏸ Automações pausadas (ative em Configurações)'}
+    ${settings.automations_enabled === '1' ? `✅ Ativas — cobrança diária às ${slots.map((x) => x.time).join(', ') || '(sem horários)'}, para todos os clientes de todas as contas.` : '⏸ Automações pausadas (ative em Configurações)'}
     As regras valem para a central e todos os afiliados; cada um envia pelo seu próprio WhatsApp.</div></div>
     <div class="actions"><button class="btn" id="run-auto">▶ Executar agora</button></div></div>
+    <form class="card" id="slots-form"><div class="page-head" style="margin-bottom:8px"><h2 style="margin:0">Horários da cobrança diária</h2><button type="button" class="btn sm" id="add-slot">+ Horário</button></div>
+      <p class="small muted" style="margin-top:-4px">Cada cliente com parcela do dia ou em atraso recebe uma mensagem em cada horário, com o modelo escolhido. Quem já pagou o dia não recebe as próximas. Domingos ${settings.skip_sunday_messages === '1' ? 'sem envio' : 'com envio'}.</p>
+      <div id="slot-rows"></div>
+      <div class="hint">No plano gratuito da Vercel a mensagem sai em até 15 minutos depois do horário. Com o WhatsApp no modo manual, as mensagens aparecem no horário em Mensagens para você enviar com um toque.</div>
+      <div class="modal-foot"><button class="btn primary">Salvar horários</button></div></form>
     <div class="card"><div class="page-head" style="margin-bottom:8px"><h2 style="margin:0">Regras de cobrança</h2><button class="btn sm primary" id="new-rule">+ Regra</button></div>
       ${rules.length ? `<div class="table-wrap"><table><thead><tr><th>Regra</th><th>Quando</th><th>Modelo</th><th>Canal</th><th>Status</th><th></th></tr></thead><tbody>
       ${rules.map((r) => `<tr><td><strong>${esc(r.name)}</strong></td><td class="small">${TRIGGER[r.trigger]}<br>${ruleDesc(r)}</td><td>${esc(r.template_name)}</td>
@@ -1046,6 +1051,30 @@ async function pageAutomations(main) {
         <div class="btn-row"><button class="btn sm" data-edit-tpl="${t.id}">Editar</button><button class="btn sm danger" data-del-tpl="${t.id}">🗑</button></div></div>`).join('')}</div>`;
 
   $('#run-auto').onclick = (e) => runAutomationsUI(e.target, reload);
+  const slotRow = (x, i) => `<div class="slot-row" data-slot>
+      <span class="slot-n">${i + 1}º</span>
+      <input type="time" name="time" value="${esc(x.time)}" required>
+      <select name="template_id">${templates.map((t) => `<option value="${t.id}" ${t.id === x.template_id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
+      <button type="button" class="btn sm" data-edit-slot-tpl title="Editar texto">✏️</button>
+      <button type="button" class="btn sm danger" data-del-slot title="Remover">🗑</button></div>`;
+  const rows = $('#slot-rows');
+  const readSlots = () => $$('[data-slot]', rows).map((r) => ({ time: r.querySelector('[name=time]').value, template_id: Number(r.querySelector('select').value) }));
+  const renderSlots = (list) => {
+    rows.innerHTML = list.map(slotRow).join('') || '<div class="empty">Nenhum horário — a cobrança diária não será enviada.</div>';
+    $$('[data-del-slot]', rows).forEach((b, i) => { b.onclick = () => renderSlots(readSlots().filter((_, j) => j !== i)); });
+    for (const b of $$('[data-edit-slot-tpl]', rows)) b.onclick = () => templateDialog(templates.find((t) => t.id == b.closest('[data-slot]').querySelector('select').value), reload);
+  };
+  renderSlots(slots);
+  $('#add-slot').onclick = () => renderSlots([...readSlots(), { time: '', template_id: templates.find((t) => /^Cobrança diária/.test(t.name))?.id || templates[0]?.id }]);
+  $('#slots-form').onsubmit = (e) => {
+    e.preventDefault();
+    guard(async () => {
+      const list = readSlots().filter((x) => x.time).sort((a, b) => (a.time < b.time ? -1 : 1));
+      if (new Set(list.map((x) => x.time)).size !== list.length) throw new Error('Há dois horários iguais');
+      await api('PUT', '/settings', { daily_slots: JSON.stringify(list) });
+      toast('Horários salvos'); reload();
+    }, e.submitter);
+  };
   $('#new-rule').onclick = () => ruleDialog(null, templates, reload);
   for (const b of $$('[data-edit-rule]', main)) b.onclick = () => ruleDialog(rules.find((r) => r.id == b.dataset.editRule), templates, reload);
   for (const b of $$('[data-del-rule]', main)) b.onclick = async () => { if (await confirmDialog('Excluir esta regra?', 'Excluir')) guard(async () => { await api('DELETE', `/rules/${b.dataset.delRule}`); reload(); }); };

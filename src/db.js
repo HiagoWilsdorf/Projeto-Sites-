@@ -269,6 +269,10 @@ const DEFAULT_TEMPLATES = [
     'Olá {primeiro_nome}! Confirmamos o recebimento de {valor_pago} referente à parcela {parcela}. Saldo devedor restante: {saldo_devedor}. Obrigado!\n\n{empresa}'],
   ['Cobrança diária',
     '{Bom dia|Olá|Oi|Bom dia, tudo bem}, {primeiro_nome}! {☀️|🙂|👋|}\n\n{resumo_hoje}\n\n{Total para ficar em dia|Valor para ficar em dia|Total de hoje}: *{total_em_dia}*\nChave PIX: {pix}\n\n{Depois de pagar, envie o comprovante por aqui.|Assim que pagar, me mande o comprovante por aqui.|Após o pagamento, envie o comprovante aqui, por favor.} {Obrigado!|Obrigado 🙏|Valeu!}\n{empresa}'],
+  ['Cobrança diária — 2º aviso',
+    '{Oi|Olá}, {primeiro_nome}! Passando para lembrar da sua parcela de hoje, que ainda não identificamos o pagamento.\n\n{resumo_hoje}\n\nTotal: *{total_em_dia}*\nChave PIX: {pix}\n\n{Se já pagou, é só enviar o comprovante por aqui.|Se já pagou, me mande o comprovante, por favor.}\n{empresa}'],
+  ['Cobrança diária — 3º aviso',
+    '{primeiro_nome}, {seu pagamento de hoje ainda está pendente.|ainda não recebemos o pagamento de hoje.}\n\n{resumo_hoje}\n\nTotal para ficar em dia: *{total_em_dia}*\nChave PIX: {pix}\n\nPor favor, regularize ainda hoje ou responda esta mensagem para combinarmos.\n{empresa}'],
 ];
 
 const DEFAULT_RULES = [
@@ -310,6 +314,7 @@ const DEFAULT_SETTINGS = {
   msg_approved: 'Olá {primeiro_nome}! 🎉 Seu cadastro foi aprovado. Em breve entraremos em contato para a liberação do valor.\n\n{empresa}',
   msg_rejected: 'Olá {primeiro_nome}. Após análise, infelizmente não poderemos seguir com seu pedido neste momento.\n\n{empresa}',
   // Empréstimo diário
+  daily_slots: '',               // horários da cobrança diária: JSON [{time:'07:00', template_id}] — vazio = padrão 07:00 / 09:40 / 12:00
   daily_digest_enabled: '1',      // 1 mensagem por cliente por dia (parcela do dia + atrasos) nos empréstimos diários
   skip_sunday_messages: '1',
   wa_pause_min_seconds: '8',     // Z-API/Evolution: pausa aleatória entre mensagens automáticas (anti-bloqueio)

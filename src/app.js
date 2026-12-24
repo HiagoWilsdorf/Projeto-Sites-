@@ -4,7 +4,7 @@ const DB = require('./db');
 const F = require('./finance');
 const M = require('./messaging');
 const auth = require('./auth');
-const { runAutomations, buildDigest, digestTemplate, dailyPosition } = require('./scheduler');
+const { runAutomations, dailySlots, buildDigest, digestTemplate, dailyPosition } = require('./scheduler');
 const { createStorage, LIMITS } = require('./storage');
 const backup = require('./backup');
 
@@ -415,6 +415,7 @@ function createApp(opts = {}) {
   // ---------- Configurações gerais (somente central) ----------
   api.get('/settings', async (req, res) => res.json(await DB.getSettings(db)));
   api.get('/plans', async (req, res) => res.json(await loanPlans()));
+  api.get('/daily-slots', async (req, res) => res.json(await dailySlots(db, await DB.getSettings(db))));
   api.put('/settings', async (req, res) => {
     adminOnly(req);
     const b = {};

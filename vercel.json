@@ -1,8 +1,14 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
-    { "path": "/api/cron/automations", "schedule": "30 11 * * *" },
-    { "path": "/api/cron/automations", "schedule": "30 12 * * *" },
     { "path": "/api/cron/backup", "schedule": "0 6 * * *" }
-  ]
+  ],
+  "schedules": {
+    "cobrancas": {
+      "schedule": "*/15 6-21 * * *",
+      "timezone": "America/Sao_Paulo",
+      "path": "/api/cron/automations",
+      "requestMethod": "GET"
+    }
+  }
 }

@@ -110,9 +110,9 @@ test('conta central x afiliados: cada um vê só o seu, a central vê tudo', asy
     assert.strictEqual(pay.data.applied[0].settled, true);
 
     // Automações geram cobranças por conta, sem duplicar
-    const r1 = await runAutomations(t.db, { force: true });
+    const r1 = await runAutomations(t.db, { force: true, slotIndex: 0 });
     assert.ok(r1.created >= 1);
-    assert.strictEqual((await runAutomations(t.db, { force: true })).created, 0);
+    assert.strictEqual((await runAutomations(t.db, { force: true, slotIndex: 0 })).created, 0);
     const msgsJoao = (await joao('GET', '/api/messages?status=pending_manual')).data;
     assert.ok(msgsJoao.length >= 1 && msgsJoao.every((m) => m.owner_id === aff.id));
     assert.ok(msgsJoao[0].wa_link.startsWith('https://wa.me/55'));
@@ -354,12 +354,12 @@ test('empréstimo diário: parcelas sem domingo, 1 cobrança por cliente por dia
     // Segundo empréstimo diário do mesmo cliente: continua 1 mensagem por dia para ele
     await admin('POST', '/api/loans', { client_id: l.data.client_id, principal_cents: 20000, interest_rate: 10, method: 'flat_total', frequency: 'daily', installments_count: 10, start_date: start, send_confirmation: false });
 
-    const run1 = await runAutomations(t.db, { force: true });
+    const run1 = await runAutomations(t.db, { force: true, slotIndex: 0 });
     assert.strictEqual(run1.created, 1, JSON.stringify(run1));
     const msgs = (await admin('GET', '/api/messages?status=pending_manual')).data;
     assert.strictEqual(msgs.length, 1);
     assert.ok(msgs[0].body.includes('Em atraso') && /(Total para ficar em dia|Valor para ficar em dia|Total de hoje): \*R\$/.test(msgs[0].body), msgs[0].body);
-    assert.strictEqual((await runAutomations(t.db, { force: true })).created, 0, 'não repete no mesmo dia');
+    assert.strictEqual((await runAutomations(t.db, { force: true, slotIndex: 0 })).created, 0, 'não repete no mesmo dia');
 
     // Cobrança do dia agrupada por cliente
     const col = (await admin('GET', '/api/collections')).data;
@@ -392,7 +392,7 @@ test('cron não envia cobranças aos domingos', async () => {
     const r = await sched.runAutomations(db, { force: true, cron: true });
     assert.ok(/Domingo/.test(r.skipped || ''), JSON.stringify(r));
     F.todayIn = () => '2026-12-21'; // segunda
-    assert.strictEqual((await sched.runAutomations(db, { force: true, cron: true })).skipped, null);
+    assert.strictEqual((await sched.runAutomations(db, { force: true, cron: true, now: '07:05' })).skipped, null);
   } finally { F.todayIn = realToday; await db.close(); }
 });
 
@@ -407,5 +407,46 @@ test('planos padrão: /api/plans e simulação usam 35% com parcela arredondada'
     assert.strictEqual(sim.installments[0].amount_cents, 3400);
     const { data: raw } = await admin('POST', '/api/loans/simulate', { principal_cents: 50000, installments_count: 20, interest_rate: 35, method: 'flat_total', frequency: 'daily', round_up: false });
     assert.strictEqual(raw.installments[0].amount_cents, 3375);
+  } finally { await t.close(); }
+});
+
+test('cobrança diária em 3 horários (07:00, 09:40, 12:00): 1 mensagem por horário e para quem já pagou', async () => {
+  const t = await setup();
+  try {
+    const admin = t.browser();
+    await admin('POST', '/api/auth/setup', { name: 'Central', email: 'c@x.com', password: 'segredo1' });
+    await admin('PUT', '/api/settings', { skip_sunday_messages: '0' });
+    const slots = (await admin('GET', '/api/daily-slots')).data;
+    assert.deepStrictEqual(slots.map((x) => x.time), ['07:00', '09:40', '12:00']);
+    assert.deepStrictEqual(slots.map((x) => x.template_name), ['Cobrança diária', 'Cobrança diária — 2º aviso', 'Cobrança diária — 3º aviso']);
+
+    const today = F.todayIn('America/Sao_Paulo');
+    const l = await admin('POST', '/api/loans', {
+      new_client: { name: 'Cliente Horário', phone: '11933334444' }, principal_cents: 50000, interest_rate: 35, method: 'flat_total',
+      frequency: 'daily', installments_count: 10, start_date: F.addDays(today, -1), skip_days: '', send_confirmation: false,
+    });
+    assert.strictEqual(l.status, 201, JSON.stringify(l.data));
+    const run = (now) => runAutomations(t.db, { force: true, cron: true, now });
+
+    assert.match((await run('06:45')).skipped || '', /Fora dos horários/);
+    const r1 = await run('07:08');
+    assert.strictEqual(r1.created, 1, JSON.stringify(r1));
+    assert.strictEqual((await run('07:23')).created, 0, 'o 1º horário não repete');
+    assert.strictEqual((await run('09:30')).created, 0, 'antes das 09:40 nada sai');
+    const r2 = await run('09:52');
+    assert.strictEqual(r2.created, 1, JSON.stringify(r2));
+    let msgs = (await admin('GET', '/api/messages?status=pending_manual')).data;
+    assert.strictEqual(msgs.length, 2);
+    assert.ok(msgs.some((m) => m.body.includes('ainda não identificamos o pagamento')), 'usa o modelo do 2º aviso');
+
+    // Cliente paga o dia: o 3º aviso não sai
+    const col = (await admin('GET', '/api/collections')).data.by_client[0];
+    await admin('POST', `/api/clients/${l.data.client_id}/pay-day`, { amount_cents: col.total_cents, send_receipt: false });
+    assert.strictEqual((await run('12:04')).created, 0, 'quem pagou não recebe o 3º aviso');
+    assert.match((await run('15:30')).skipped || '', /Fora dos horários/, 'horário perdido há mais de 2h não é enviado');
+
+    // Horários editáveis no painel
+    await admin('PUT', '/api/settings', { daily_slots: JSON.stringify([{ time: '08:15', template_id: slots[2].template_id }]) });
+    assert.deepStrictEqual((await admin('GET', '/api/daily-slots')).data.map((x) => x.time), ['08:15']);
   } finally { await t.close(); }
 });
