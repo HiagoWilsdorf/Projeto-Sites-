@@ -94,3 +94,30 @@ test('InfinitePay: com chave da API o link pede só Pix, pagamento único e vali
     }
   } finally { global.fetch = realFetch; }
 });
+
+test('Z-API Omni: envio, status, webhook e mensagem recebida', async () => {
+  const M = require('../src/messaging');
+  const realFetch = global.fetch;
+  const calls = [];
+  global.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method, headers: init.headers, body: init.body ? JSON.parse(init.body) : null });
+    const u = String(url);
+    const r = u.endsWith('/send-text') ? { messageId: 'ABC' } : u.endsWith('/zapi/status') ? { connected: true } : u.endsWith('/webhooks') && init.method === 'GET' ? [] : { id: 'w1' };
+    return new Response(JSON.stringify(r), { status: 200 });
+  };
+  try {
+    const s = { wa_provider: 'zapi_omni', wa_omni_channel: 'CH1', wa_omni_key: 'sk_x', default_country_code: '55' };
+    const r = await M.sendWhatsApp(s, '(11) 98888-7777', 'Oi');
+    assert.deepStrictEqual(r, { status: 'sent', providerId: 'ABC' });
+    assert.strictEqual(calls[0].url, 'https://api.omni.z-api.io/v1/channels/CH1/send-text');
+    assert.strictEqual(calls[0].headers.Authorization, 'Bearer sk_x');
+    assert.deepStrictEqual(calls[0].body, { recipient: { identifier: '5511988887777' }, content: { type: 'TEXT', body: { message: 'Oi' } } });
+    assert.strictEqual((await M.connectionStatus(s)).connected, true);
+    assert.deepStrictEqual(await M.omniEnsureWebhook(s, 'https://site/api/webhooks/whatsapp/t'), { ok: true, created: true });
+    assert.strictEqual(calls.at(-1).body.payloadFormat, 'Z_API');
+    assert.ok(M.needsPacing(s));
+    const inb = M.parseInbound({ message: { _id: 'M1', sender: { identifier: '5511988887777', name: 'Ana' }, metadata: { from_me: false }, contents: [{ type: 'TEXT', message: 'oi' }] }, messageEventType: 'NEW_MESSAGE' });
+    assert.deepStrictEqual(inb, [{ phone: '5511988887777', name: 'Ana', text: 'oi', id: 'M1' }]);
+    assert.deepStrictEqual(M.parseInbound({ message: { _id: 'M2', sender: { identifier: 'X' }, metadata: { from_me: true }, contents: [] } }), []);
+  } finally { global.fetch = realFetch; }
+});

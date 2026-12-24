@@ -1421,7 +1421,8 @@ async function pageSettings(main, query) {
     <div class="card"><h2>WhatsApp desta conta</h2>
       <div id="wa-conn" class="wa-conn"><span class="muted small">Verificando conexão…</span></div>
       <div class="field"><label>Forma de envio</label><select name="wa_provider">
-        <option value="zapi">Z-API — conecta o número por QR Code (serviço pago, ideal para a Vercel)</option>
+        <option value="zapi_omni">Z-API Omni — painel app.omni.z-api.io (QR Code)</option>
+        <option value="zapi">Z-API clássica — conecta o número por QR Code (serviço pago)</option>
         <option value="evolution">Evolution API — conecta o número por QR Code (precisa de servidor próprio)</option>
         <option value="cloud">WhatsApp Cloud API (oficial da Meta)</option>
         <option value="webhook">Meu CRM / automação (envia para uma URL: n8n, Make…)</option>
@@ -1430,6 +1431,11 @@ async function pageSettings(main, query) {
         <div class="field"><label>ID da instância</label><input name="wa_zapi_instance" value="${esc(s.wa_zapi_instance)}"></div>
         <div class="field"><label>Token da instância</label><input name="wa_zapi_token" value="${esc(s.wa_zapi_token)}" autocomplete="off"></div>
         <div class="field"><label>Client-Token (segurança)</label><input name="wa_zapi_client_token" value="${esc(s.wa_zapi_client_token)}" autocomplete="off"></div>
+      </div>
+      <div data-prov="zapi_omni" class="form-grid">
+        <div class="field"><label>ID do canal (conexão WhatsApp Web)</label><input name="wa_omni_channel" value="${esc(s.wa_omni_channel)}"></div>
+        <div class="field"><label>Secret Key (Segurança → API Keys)</label><input name="wa_omni_key" value="${esc(s.wa_omni_key)}" autocomplete="off"></div>
+        <div class="field full hint">O site cadastra sozinho o webhook de mensagens recebidas ao salvar.</div>
       </div>
       <div data-prov="evolution" class="form-grid">
         <div class="field"><label>URL da API</label><input name="wa_evolution_url" value="${esc(s.wa_evolution_url)}" placeholder="https://evolution.seudominio.com"></div>
@@ -1522,7 +1528,7 @@ async function pageSettings(main, query) {
   form.wa_provider.onchange = syncProv; syncProv();
   for (const b of $$('[data-copy]', main)) b.onclick = () => { navigator.clipboard?.writeText(b.dataset.copy); toast('Copiado'); };
   if ($('#cfg-acc')) $('#cfg-acc').onchange = (e) => go(`/config?conta=${e.target.value}`);
-  form.onsubmit = (e) => { e.preventDefault(); guard(async () => { await api('PUT', `/account-settings${qs}`, formData(form)); toast('Conta salva'); reload(); }, e.submitter); };
+  form.onsubmit = (e) => { e.preventDefault(); guard(async () => { const r = await api('PUT', `/account-settings${qs}`, formData(form)); toast(r.webhook && !r.webhook.ok ? 'Conta salva, mas o webhook da Z-API não foi cadastrado: ' + r.webhook.error : 'Conta salva', r.webhook && !r.webhook.ok ? 'error' : undefined); reload(); }, e.submitter); };
   $('#test-wa').onclick = (e) => guard(async () => {
     await api('PUT', `/account-settings${qs}`, formData(form));
     const r = await api('POST', `/whatsapp/test${qs}`, { phone: $('#test-phone').value });
@@ -1535,7 +1541,7 @@ async function pageSettings(main, query) {
     const dot = st.provider === 'manual' ? 'warn' : st.connected ? 'ok' : 'danger';
     const label = st.provider === 'manual' ? 'Modo manual (sem conexão)' : st.connected ? 'Conectado — mensagens saem automaticamente' : 'Desconectado';
     el.innerHTML = `<span class="badge ${dot}">● ${label}</span> <span class="small muted">${esc(st.error || st.detail || '')}</span>
-      ${['evolution', 'zapi'].includes(st.provider) ? `<button type="button" class="btn sm wa" id="wa-qr">${st.connected ? 'Reconectar' : 'Conectar com QR Code'}</button>` : ''}`;
+      ${['evolution', 'zapi', 'zapi_omni'].includes(st.provider) ? `<button type="button" class="btn sm wa" id="wa-qr">${st.connected ? 'Reconectar' : 'Conectar com QR Code'}</button>` : ''}`;
     const qrBtn = $('#wa-qr');
     if (qrBtn) qrBtn.onclick = () => guard(async () => {
       const q = await api('POST', `/whatsapp/qr${qs}`);

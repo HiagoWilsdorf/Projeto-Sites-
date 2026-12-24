@@ -357,6 +357,7 @@ const DEFAULT_ACCOUNT_SETTINGS = {
   wa_cloud_token: '', wa_cloud_phone_id: '', wa_cloud_api_version: 'v21.0',
   wa_evolution_url: '', wa_evolution_instance: '', wa_evolution_apikey: '',
   wa_zapi_instance: '', wa_zapi_token: '', wa_zapi_client_token: '',
+  wa_omni_channel: '', wa_omni_key: '',
   wa_webhook_url: '',
   infinitepay_handle: '',   // InfiniteTag sem o $ (ex.: lacreoficial): cobranças com link de pagamento e baixa automática
   infinitepay_api_key: '',  // opcional (inchk_...)

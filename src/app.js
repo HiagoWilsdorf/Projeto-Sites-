@@ -9,7 +9,7 @@ const { runAutomations, dailySlots, buildDigest, digestTemplate, dailyPosition }
 const { createStorage, LIMITS } = require('./storage');
 const backup = require('./backup');
 
-const SECRET_KEYS = ['wa_cloud_token', 'wa_evolution_apikey', 'wa_zapi_token', 'wa_zapi_client_token', 'infinitepay_api_key'];
+const SECRET_KEYS = ['wa_cloud_token', 'wa_evolution_apikey', 'wa_zapi_token', 'wa_zapi_client_token', 'wa_omni_key', 'infinitepay_api_key'];
 const MASK = '••••••••';
 const METHODS = ['flat_total', 'simple', 'price', 'interest_only'];
 const FREQS = ['monthly', 'biweekly', 'weekly', 'daily'];
@@ -433,7 +433,13 @@ function createApp(opts = {}) {
       next[k] = str(req.body[k], 500);
     }
     await db.query('UPDATE users SET settings=$1 WHERE id=$2', [JSON.stringify(next), id]);
-    res.json({ ok: true });
+    // Z-API Omni: cadastra o webhook de mensagens recebidas automaticamente
+    let webhook;
+    if (next.wa_provider === 'zapi_omni' && next.wa_omni_channel && next.wa_omni_key) {
+      try { webhook = await M.omniEnsureWebhook(next, `${M.siteUrl(baseUrl(req))}/api/webhooks/whatsapp/${u.inbound_token}`); }
+      catch (e) { webhook = { ok: false, error: e.message }; }
+    }
+    res.json({ ok: true, webhook });
   });
 
   api.get('/whatsapp/status', async (req, res) => {

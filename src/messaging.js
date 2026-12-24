@@ -27,7 +27,7 @@ function render(body, ctx, rand = Math.random) {
 }
 
 /** Provedores não oficiais (via WhatsApp Web): precisam de envio espaçado para parecer uso humano. */
-const UNOFFICIAL = new Set(['zapi', 'evolution']);
+const UNOFFICIAL = new Set(['zapi', 'zapi_omni', 'evolution']);
 const needsPacing = (s) => UNOFFICIAL.has(s?.wa_provider);
 
 /** URL pública do site (para links de cadastro). */
@@ -96,6 +96,21 @@ function evo(s) {
   if (!s.wa_evolution_url || !s.wa_evolution_instance) throw new Error('Preencha URL, instância e API key da Evolution API');
   return { base: s.wa_evolution_url.replace(/\/+$/, ''), inst: encodeURIComponent(s.wa_evolution_instance), headers: { apikey: s.wa_evolution_apikey } };
 }
+// Z-API Omni (painel app.omni.z-api.io): canal WhatsApp Web + Secret Key da área Segurança.
+const OMNI = 'https://api.omni.z-api.io/v1';
+function omni(s) {
+  if (!s.wa_omni_channel || !s.wa_omni_key) throw new Error('Preencha o ID do canal e a Secret Key da Z-API Omni');
+  return { base: `${OMNI}/channels/${encodeURIComponent(s.wa_omni_channel.trim())}`, headers: { Authorization: `Bearer ${s.wa_omni_key.trim()}` } };
+}
+/** Cadastra (uma vez) o webhook de mensagens recebidas no canal Omni, no formato clássico da Z-API. */
+async function omniEnsureWebhook(s, url) {
+  const { base, headers } = omni(s);
+  const list = await requestJSON(`${base}/webhooks`, { method: 'GET', headers });
+  const items = Array.isArray(list) ? list : list?.data || list?.items || list?.webhooks || [];
+  if (items.some((w) => w.url === url)) return { ok: true, created: false };
+  await requestJSON(`${base}/webhooks`, { headers, body: { url, events: ['MESSAGE_RECEIVED'], payloadFormat: 'Z_API', description: 'Gestão de empréstimos' } });
+  return { ok: true, created: true };
+}
 function zapi(s) {
   if (!s.wa_zapi_instance || !s.wa_zapi_token) throw new Error('Preencha o ID e o token da instância Z-API');
   return { base: `https://api.z-api.io/instances/${s.wa_zapi_instance}/token/${s.wa_zapi_token}`, headers: s.wa_zapi_client_token ? { 'Client-Token': s.wa_zapi_client_token } : {} };
@@ -124,6 +139,11 @@ async function sendWhatsApp(s, phone, text) {
     case 'zapi': {
       const { base, headers } = zapi(s);
       const d = await requestJSON(`${base}/send-text`, { body: { phone: number, message: text, delayTyping: 3 }, headers }); // mostra "digitando…"
+      return { status: 'sent', providerId: d?.messageId || d?.id };
+    }
+    case 'zapi_omni': {
+      const { base, headers } = omni(s);
+      const d = await requestJSON(`${base}/send-text`, { body: { recipient: { identifier: number }, content: { type: 'TEXT', body: { message: text } } }, headers });
       return { status: 'sent', providerId: d?.messageId || d?.id };
     }
     case 'webhook': {
@@ -183,6 +203,12 @@ function parseInbound(payload) {
       const msg = d.message || {};
       const text = msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || (msg.imageMessage ? '[imagem]' : msg.documentMessage ? '[documento]' : msg.audioMessage ? '[áudio]' : msg.videoMessage ? '[vídeo]' : '[mídia]');
       out.push({ phone: String(d.key.remoteJid).split('@')[0], name: d.pushName, text, id: d.key.id });
+    }
+    // Z-API Omni no formato padrão
+    const om = payload?.message;
+    if (om && om.sender?.identifier && om.metadata?.from_me === false && !om.contents?.[0]?.internal_information?.group_id) {
+      const c = om.contents?.[0] || {};
+      out.push({ phone: String(om.sender.identifier), name: om.sender.name, text: c.type === 'TEXT' ? c.message : `[${String(c.type || 'mídia').toLowerCase()}]`, id: om._id });
     }
     if (payload?.phone && payload?.fromMe === false && !payload.isGroup) {
       const text = payload.text?.message || payload.image?.caption || (payload.image ? '[imagem]' : payload.document ? '[documento]' : payload.audio ? '[áudio]' : payload.video ? '[vídeo]' : '[mídia]');
@@ -270,6 +296,12 @@ async function connectionStatus(s) {
       const d = await requestJSON(`${base}/status`, { method: 'GET', headers });
       return { provider: 'zapi', connected: !!d?.connected, automatic: true, detail: d?.error || (d?.connected ? 'Conectado' : 'Desconectado'), can_qr: true };
     }
+    case 'zapi_omni': {
+      const { base, headers } = omni(s);
+      const d = await requestJSON(`${base}/zapi/status`, { method: 'GET', headers });
+      const connected = !!(d?.connected ?? d?.data?.connected);
+      return { provider: 'zapi_omni', connected, automatic: true, detail: d?.error || (connected ? 'Conectado' : 'Desconectado — conecte pelo QR Code'), can_qr: true };
+    }
     case 'cloud':
       if (!s.wa_cloud_token || !s.wa_cloud_phone_id) throw new Error('Preencha token e Phone Number ID');
       await requestJSON(`https://graph.facebook.com/${s.wa_cloud_api_version || 'v21.0'}/${s.wa_cloud_phone_id}`, { method: 'GET', headers: { Authorization: `Bearer ${s.wa_cloud_token}` } });
@@ -304,11 +336,19 @@ async function connectionQR(s) {
     if (!img) throw new Error('A Z-API não retornou o QR Code');
     return { image: img.startsWith('data:') ? img : `data:image/png;base64,${img}` };
   }
+  if (s.wa_provider === 'zapi_omni') {
+    const { base, headers } = omni(s);
+    const d = await requestJSON(`${base}/zapi/qr-code/image`, { method: 'GET', headers });
+    if (d?.connected) return { connected: true, message: 'Número já conectado' };
+    const img = d?.qrcode || d?.value || d?.image || (typeof d === 'string' ? d : null);
+    if (!img) throw new Error('A Z-API não retornou o QR Code');
+    return { image: img.startsWith('data:') ? img : `data:image/png;base64,${img}` };
+  }
   throw new Error('QR Code disponível apenas para Evolution API e Z-API');
 }
 
 module.exports = {
-  needsPacing,
+  needsPacing, omniEnsureWebhook,
   normalizePhone, waLink, render, siteUrl, applicationLink, loanBalance, buildContext, sendWhatsApp, dispatch,
   parseInbound, handleInbound, botReply, connectionStatus, connectionQR,
 };
