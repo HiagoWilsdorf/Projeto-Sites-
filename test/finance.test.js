@@ -79,7 +79,10 @@ test('InfinitePay: com chave da API o link pede só Pix, pagamento único e vali
     assert.strictEqual(url, 'https://checkout.infinitepay.io/x/abc');
     assert.strictEqual(sent.headers['X-Api-Key'], 'inchk_teste');
     assert.strictEqual(sent.body.handle, 'loja');
-    assert.deepStrictEqual(sent.body.options, { payment_methods_enabled: ['pix'], single_payment: true, valid_until: future });
+    assert.deepStrictEqual(sent.body.options, { payment_methods_enabled: ['pix'], single_payment: true, discounts: { pix: 0.01 }, valid_until: future });
+    assert.strictEqual(IP.creditFor(6800, 6799), 6800, 'arredondamento do desconto mínimo conta como pago');
+    assert.strictEqual(IP.creditFor(6800, 6800 + 300), 6800, 'juros do cartão não viram crédito extra');
+    assert.strictEqual(IP.creditFor(6800, 6120), 6120, 'pagou menos: credita só o pago');
     await IP.createLink({ infinitepay_handle: 'loja' }, { amountCents: 6800, description: 'Parcela', orderNsu: 'o2' });
     assert.strictEqual(sent.body.options, undefined, 'sem chave: sem opções');
   } finally { global.fetch = realFetch; }

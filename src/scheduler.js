@@ -58,7 +58,7 @@ async function buildDigest(db, { client, settings, today, rows, templateBody, cr
   const extra = {
     ...digestVars(pos),
     link_pagamento: charge ? charge.url : `Chave PIX: ${pix}`,
-    pagamento: charge ? `Pague pelo link (Pix ou cartão):\n${charge.url}` : `Chave PIX: ${pix}`,
+    pagamento: charge ? `Pague no Pix pelo link (escolha a opção Pix):\n${charge.url}` : `Chave PIX: ${pix}`,
   };
   const body = M.render(templateBody, await M.buildContext(db, { settings, client, loan, installment: first, extra }));
   return { body, loanId: loan.id, installmentId: first.id, pos, charge };

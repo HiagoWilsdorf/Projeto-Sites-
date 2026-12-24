@@ -955,7 +955,7 @@ function createApp(opts = {}) {
         WHERE id=$1 AND status<>'paid' RETURNING id`, [charge.id, String(transaction_nsu), String(slug), int(check.paid_amount) || charge.amount_cents, str(check.capture_method, 30), str(receipt_url, 500) || null]);
       if (!upd.length) return null;
       // Credita o valor da cobrança (paid_amount pode incluir juros do cartão parcelado, que ficam com a InfinitePay)
-      const credit = Math.min(charge.amount_cents, int(check.paid_amount) || charge.amount_cents);
+      const credit = IP.creditFor(charge.amount_cents, int(check.paid_amount));
       const [open] = await q.query("SELECT 1 FROM installments i JOIN loans l ON l.id=i.loan_id WHERE l.client_id=$1 AND l.status='active' AND i.status='open' LIMIT 1", [c.id]);
       if (!open) {
         await logNote(q, { ownerId: c.owner_id, clientId: c.id, body: `InfinitePay: pagamento de ${F.formatBRL(credit)} recebido, mas não havia parcelas em aberto. Verifique.` });

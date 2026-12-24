@@ -10,6 +10,14 @@ const crypto = require('node:crypto');
 const F = require('./finance');
 
 const API = 'https://api.checkout.infinitepay.io';
+const PIX_MIN_DISCOUNT = 0.01; // %
+
+/** Quanto creditar: o valor da cobrança se o pago cobre (descontando o arredondamento do desconto mínimo). */
+function creditFor(amountCents, paidCents) {
+  const paid = Number(paidCents) || amountCents;
+  const tolerance = Math.ceil(amountCents * PIX_MIN_DISCOUNT / 100) + 1;
+  return paid >= amountCents - tolerance ? amountCents : paid;
+}
 
 const handleOf = (s) => String(s?.infinitepay_handle || '').trim().replace(/^\$/, '').toLowerCase();
 const enabled = (s) => !!handleOf(s);
@@ -49,7 +57,8 @@ async function createLink(s, { amountCents, description, orderNsu, webhookUrl, r
   }
   // Com a chave da API: só Pix, um pagamento por link e link válido só no dia da cobrança.
   if (s.infinitepay_api_key) {
-    body.options = { payment_methods_enabled: ['pix'], single_payment: true };
+    // discounts.pix mínimo: anula o desconto de 10% no Pix que vem ligado na conta (a API não aceita 0)
+    body.options = { payment_methods_enabled: ['pix'], single_payment: true, discounts: { pix: PIX_MIN_DISCOUNT } };
     if (validUntil && new Date(validUntil) > new Date(Date.now() + 5 * 60000)) body.options.valid_until = validUntil;
   }
   const d = await call('/links', body, s.infinitepay_api_key || undefined);
@@ -95,4 +104,4 @@ async function dailyCharge(db, { client, settings, today, amountCents, siteUrl, 
   }
 }
 
-module.exports = { API, handleOf, enabled, createLink, paymentCheck, dailyCharge };
+module.exports = { API, PIX_MIN_DISCOUNT, creditFor, handleOf, enabled, createLink, paymentCheck, dailyCharge };
