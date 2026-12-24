@@ -317,6 +317,15 @@ function createApp(opts = {}) {
       await q.query("UPDATE applications SET status='submitted', submitted_at=now(), updated_at=now() WHERE id=$1", [a.id]);
       await logNote(q, { ownerId: a.owner_id, applicationId: a.id, body: `Cadastro ${a.status === 'needs_changes' ? 'reenviado' : 'enviado'} para análise por ${a.name}.` });
     });
+    // Mensagem automática: cadastro recebido e em análise
+    try {
+      const fresh = await publicApplication(req.params.token);
+      const s = await DB.accountSettings(db, a.owner_id);
+      if (s.bot_in_review && fresh.phone) {
+        const body = M.render(s.bot_in_review, await M.buildContext(db, { settings: s, application: fresh, baseUrl: baseUrl(req) }));
+        await M.dispatch(db, { ownerId: a.owner_id, application: fresh, channel: 'whatsapp', kind: 'review', body, settings: s });
+      }
+    } catch (e) { console.error('[cadastro] aviso de recebimento não enviado', e.message); }
     res.json(await publicView(await publicApplication(req.params.token)));
   });
 
@@ -1252,7 +1261,8 @@ function createApp(opts = {}) {
       await logNote(q, { ownerId: a.owner_id, applicationId: a.id, body: `Cadastro recusado.${note ? ' ' + note : ''}` });
     });
     const s = await DB.getSettings(db);
-    const message = req.body?.notify ? await notifyApplicant(req, a, s.msg_rejected, {}, 'review') : null;
+    const notify = req.body?.notify;
+    const message = notify === false || notify === 'false' ? null : await notifyApplicant(req, a, s.msg_rejected, {}, 'review');
     res.json({ ok: true, message });
   });
 

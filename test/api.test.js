@@ -195,6 +195,8 @@ test('WhatsApp → link de cadastro → envio de documentos → aprovação no s
     const sub = await anon('POST', `/api/public/apply/${token}/submit`);
     assert.strictEqual(sub.status, 200, JSON.stringify(sub.data));
     assert.strictEqual(sub.data.status, 'submitted');
+    assert.ok(wa.sent[1].message.includes('Recebemos seu cadastro'), 'aviso automático de recebimento');
+    wa.sent.splice(1, 1);
     assert.strictEqual((await anon('PUT', `/api/public/apply/${token}`, { name: 'x' })).status, 400);
 
     // Mensagem durante a análise → bot avisa que está em análise
@@ -222,6 +224,8 @@ test('WhatsApp → link de cadastro → envio de documentos → aprovação no s
     assert.ok(v2.review_notes.includes('Foto borrada'));
     await anon('PUT', `/api/public/apply/${token}/upload-local?type=${view.document_types[0].id}&name=n.jpg`, Buffer.from('nova'), { 'Content-Type': 'image/jpeg' });
     assert.strictEqual((await anon('POST', `/api/public/apply/${token}/submit`)).data.status, 'submitted');
+    assert.ok(wa.sent.at(-1).message.includes('Recebemos seu cadastro'));
+    wa.sent.pop();
 
     // 4) Aprova todos os documentos e o cadastro → vira cliente do afiliado
     const det2 = (await af('GET', `/api/applications/${appId}`)).data;

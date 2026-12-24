@@ -327,7 +327,7 @@ const DEFAULT_SETTINGS = {
   bot_new_contact: '1',
   bot_welcome: 'Olá! Obrigado pelo contato com {empresa}. 😊\n\nPara solicitar seu empréstimo, faça seu cadastro e envie os documentos por este link:\n{link}\n\nAssim que recebermos, faremos a análise e retornamos por aqui.',
   bot_pending: 'Olá {primeiro_nome}! Seu cadastro ainda não foi finalizado. Continue por aqui: {link}',
-  bot_in_review: 'Olá {primeiro_nome}! Recebemos seu cadastro e ele está em análise. Avisaremos por aqui assim que terminar. 🙏',
+  bot_in_review: 'Olá {primeiro_nome}! Recebemos seu cadastro e seus documentos. ✅\n\nAgora ele está em análise e avisaremos por aqui assim que terminar. 🙏\n\n{empresa}',
   bot_menu: 'Olá {primeiro_nome}! Digite:\n*1* – Próxima parcela\n*2* – Saldo devedor\n*3* – Chave PIX\n*4* – Falar com atendente',
   bot_human_reply: 'Certo! Já avisei o atendente, em breve você será respondido.',
   msg_needs_changes: 'Olá {primeiro_nome}! Analisamos seu cadastro e precisamos que você reenvie alguns itens:\n{pendencias}\n\nUse o mesmo link: {link}\n\n{empresa}',

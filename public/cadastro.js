@@ -85,10 +85,14 @@ function render() {
   const done = required.filter((t) => s.files.some((f) => f.document_type_id === t.id && f.status !== 'rejected')).length;
   const dataOk = !!(d.name && d.document && d.phone);
   $('#app').innerHTML = `${head(s.business_name, 'Cadastro para solicitação de empréstimo')}
-    <div class="steps"><div class="${dataOk ? 'on' : ''}"></div><div class="${done === required.length ? 'on' : ''}"></div><div></div></div>
+    <div class="steps"><div class="${done === required.length ? 'on' : ''}"></div><div class="${dataOk ? 'on' : ''}"></div><div></div></div>
     ${s.status === 'needs_changes' ? `<div class="notice warn"><strong>Precisamos de algumas correções:</strong><div class="pre" style="margin-top:4px">${esc(s.review_notes || '')}</div></div>` : ''}
+    <div class="card" id="docs"><h2>1. Documentos</h2>
+      <p class="small muted" style="margin-top:-6px">Envie fotos nítidas, sem reflexo. Você pode tirar a foto na hora ou escolher da galeria.</p>
+      ${s.document_types.map(docBlock).join('')}
+    </div>
     <form class="card" id="data-form">
-      <h2>1. Seus dados</h2>
+      <h2>2. Seus dados</h2>
       <div class="form-grid">
         <div class="field full"><label>Nome completo *</label><input name="name" value="${esc(d.name)}" required autocomplete="name"></div>
         <div class="field"><label>CPF *</label><input name="document" value="${esc(d.document)}" required inputmode="numeric" placeholder="000.000.000-00"></div>
@@ -106,25 +110,21 @@ function render() {
       </div>
       <button class="btn primary" style="width:100%">Salvar dados</button>
     </form>
-    <div class="card"><h2>2. Documentos</h2>
-      <p class="small muted" style="margin-top:-6px">Envie fotos nítidas, sem reflexo. Você pode tirar a foto na hora ou escolher da galeria.</p>
-      ${s.document_types.map(docBlock).join('')}
-    </div>
     <div class="card"><h2>3. Enviar para análise</h2>
-      <p class="small muted" style="margin-top:-6px">${dataOk && done === required.length ? 'Tudo pronto! Envie para análise.' : `Faltam: ${[!dataOk ? 'seus dados (nome, CPF e WhatsApp)' : '', done < required.length ? `${required.length - done} documento(s)` : ''].filter(Boolean).join(' e ')}.`}</p>
-      <button class="btn primary" id="submit" style="width:100%" ${dataOk && done === required.length ? '' : 'disabled'}>Enviar cadastro para análise</button>
+      <p class="small muted" style="margin-top:-6px">${done === required.length ? 'Confira seus dados acima e envie para análise.' : `Faltam ${required.length - done} documento(s).`}</p>
+      <button class="btn primary" id="submit" style="width:100%" disabled>Enviar cadastro para análise</button>
     </div>`;
 
+  async function saveData(rerender = true) {
+    const f = Object.fromEntries(new FormData($('#data-form')));
+    if ('plan' in f) { const [c, n] = String(f.plan).split('|'); f.requested = c ? Number(c) / 100 : ''; f.requested_installments = n || 0; delete f.plan; }
+    state = await api('PUT', `/apply/${token}`, { ...f, income_cents: toCents(f.income), requested_cents: toCents(f.requested), requested_installments: Number(f.requested_installments) || 0 });
+    if (rerender) render();
+  }
   $('#data-form').onsubmit = async (e) => {
     e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target));
-    if ('plan' in f) { const [c, n] = String(f.plan).split('|'); f.requested = c ? Number(c) / 100 : ''; f.requested_installments = n || 0; delete f.plan; }
     e.submitter.disabled = true;
-    try {
-      state = await api('PUT', `/apply/${token}`, { ...f, income_cents: toCents(f.income), requested_cents: toCents(f.requested), requested_installments: Number(f.requested_installments) || 0 });
-      toast('Dados salvos');
-      render();
-    } catch (err) { toast(err.message, 'error'); e.submitter.disabled = false; }
+    try { await saveData(); toast('Dados salvos'); } catch (err) { toast(err.message, 'error'); e.submitter.disabled = false; }
   };
   for (const input of $$('input[type=file][data-type]')) input.onchange = () => uploadFiles(input);
   for (const b of $$('[data-del]')) b.onclick = async () => {
@@ -133,8 +133,19 @@ function render() {
   };
   $('#submit').onclick = async (e) => {
     e.target.disabled = true;
-    try { state = await api('POST', `/apply/${token}/submit`); render(); window.scrollTo(0, 0); } catch (err) { toast(err.message, 'error'); e.target.disabled = false; }
+    try {
+      await saveData(false);
+      state = await api('POST', `/apply/${token}/submit`); render(); window.scrollTo(0, 0);
+    } catch (err) { toast(err.message, 'error'); e.target.disabled = false; }
   };
+  // Liberar o botão de envio assim que nome, CPF e WhatsApp estiverem preenchidos (sem precisar salvar antes)
+  const refreshSubmit = () => {
+    const f = Object.fromEntries(new FormData($('#data-form')));
+    const ok = !!(f.name?.trim() && f.document?.trim() && f.phone?.trim()) && done === required.length;
+    $('#submit').disabled = !ok;
+  };
+  $('#data-form').oninput = refreshSubmit;
+  refreshSubmit();
 }
 
 function docBlock(t) {
