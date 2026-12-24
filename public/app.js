@@ -32,7 +32,7 @@ const MSG_STATUS = {
   logged: ['Registrada', ''], received: ['Nova', 'info'], read: ['Recebida', ''],
 };
 const TRIGGER = { before_due: 'Antes do vencimento', on_due: 'No dia do vencimento', after_due: 'Após o vencimento (atraso)' };
-const VARS = ['cronograma', 'link', 'pendencias', 'nome', 'primeiro_nome', 'parcela', 'valor', 'valor_atualizado', 'vencimento', 'dias_atraso', 'dias_para_vencer', 'saldo_devedor', 'valor_emprestado', 'total_emprestimo', 'qtd_parcelas', 'pix', 'empresa', 'hoje', 'valor_pago'];
+const VARS = ['pagamento', 'link_pagamento', 'resumo_hoje', 'total_em_dia', 'cronograma', 'link', 'pendencias', 'nome', 'primeiro_nome', 'parcela', 'valor', 'valor_atualizado', 'vencimento', 'dias_atraso', 'dias_para_vencer', 'saldo_devedor', 'valor_emprestado', 'total_emprestimo', 'qtd_parcelas', 'pix', 'empresa', 'hoje', 'valor_pago'];
 
 function situationBadge(i) {
   switch (i.situation) {
@@ -536,6 +536,8 @@ async function pageCollections(main, query) {
           ${g.due_count ? `<div class="summary-row"><span>Parcela de hoje${g.due_count > 1 ? `s (${g.due_count})` : ''}</span><strong class="num">${brl(g.due_cents)}</strong></div>` : ''}
           ${g.late_count ? `<div class="summary-row"><span><span class="badge danger">${g.late_count} em atraso · ${g.max_days_late}d</span></span><strong class="num" style="color:var(--danger)">${brl(g.late_cents)}</strong></div>` : ''}
           ${g.last_message ? `<div class="small muted">Último aviso: ${dateTimeBR(g.last_message.created_at)}</div>` : ''}
+          ${g.charge ? `<div class="small" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">🔗 Link InfinitePay de ${brl(g.charge.amount_cents)} — aguardando pagamento
+            <button type="button" class="btn sm" data-copy="${esc(g.charge.url)}">Copiar link</button></div>` : ''}
         </div>
         <div class="btn-row day-actions"><button class="btn wa" data-charge-day="${g.client_id}">Cobrar</button><button class="btn primary" data-pay-day="${g.client_id}">Receber</button></div>
       </div>`).join('')}</div>` : '<div class="card empty">Nenhuma cobrança para hoje. Tudo em dia! 🎉</div>'}`;
@@ -557,6 +559,7 @@ async function pageCollections(main, query) {
       });
     }, b);
     for (const b of $$('[data-pay-day]', main)) b.onclick = () => payDayDialog(d.by_client.find((g) => g.client_id == b.dataset.payDay), reload);
+    for (const b of $$('[data-copy]', main)) b.onclick = () => { navigator.clipboard?.writeText(b.dataset.copy); toast('Link copiado'); };
   } else {
     const all = [...d.overdue, ...d.due_today, ...d.upcoming];
     const section = (title, items, empty) => `<div class="card"><h2>${title} <span class="badge">${items.length}</span>
@@ -1410,6 +1413,9 @@ async function pageSettings(main, query) {
     <div class="card"><h2>Conta: ${esc(acc.account.name)}</h2><div class="form-grid">
       <div class="field"><label>Nome exibido nas mensagens</label><input name="business_name" value="${esc(s.business_name)}" placeholder="${esc(acc.account.name)}"></div>
       <div class="field"><label>Chave PIX para cobranças</label><input name="pix_key" value="${esc(s.pix_key)}" placeholder="CPF, e-mail, telefone ou aleatória"></div>
+      <div class="field"><label>InfinitePay — InfiniteTag</label><input name="infinitepay_handle" value="${esc(s.infinitepay_handle)}" placeholder="ex.: lacreoficial (sem o $)" autocapitalize="off">
+        <div class="hint">Com a tag preenchida, cada cobrança do dia vai com um link de pagamento (Pix ou cartão) e a baixa é automática, confirmada direto na InfinitePay. Sem a tag, a mensagem usa a chave PIX.</div></div>
+      <div class="field"><label>InfinitePay — chave da API (opcional)</label><input name="infinitepay_api_key" value="${esc(s.infinitepay_api_key)}" placeholder="inchk_…" autocomplete="off"></div>
       <div class="field full"><label>Link de cadastro desta conta (para divulgar)</label><div style="display:flex;gap:8px"><input readonly value="${esc(acc.signup_url)}"><button type="button" class="btn" data-copy="${esc(acc.signup_url)}">Copiar</button></div></div>
     </div></div>
     <div class="card"><h2>WhatsApp desta conta</h2>

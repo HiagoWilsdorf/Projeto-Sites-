@@ -1,0 +1,92 @@
+'use strict';
+/**
+ * Integração com a InfinitePay (Checkout integrado).
+ * - Cada cobrança do dia vira um link de pagamento (Pix ou cartão) na conta InfinitePay do credor.
+ * - A baixa é automática: a InfinitePay avisa pelo webhook e o sistema CONFIRMA com /payment_check
+ *   antes de dar baixa (o webhook não tem assinatura, então nunca confiamos só nele).
+ * Documentação: https://www.infinitepay.io/checkout-documentacao
+ */
+const crypto = require('node:crypto');
+const F = require('./finance');
+
+const API = 'https://api.checkout.infinitepay.io';
+
+const handleOf = (s) => String(s?.infinitepay_handle || '').trim().replace(/^\$/, '').toLowerCase();
+const enabled = (s) => !!handleOf(s);
+
+async function call(path, body, apiKey) {
+  const res = await fetch(`${API}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(apiKey ? { 'X-Api-Key': apiKey } : {}) },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15000),
+  });
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = { raw: text }; }
+  if (!res.ok) throw new Error(`InfinitePay HTTP ${res.status}: ${JSON.stringify(data).slice(0, 200)}`);
+  return data;
+}
+
+function phoneE164(phone, cc = '55') {
+  let d = String(phone || '').replace(/\D/g, '');
+  if (!d) return undefined;
+  if (d.length <= 11) d = cc + d;
+  return `+${d}`;
+}
+
+/** Cria um link de pagamento. Retorna a URL. */
+async function createLink(s, { amountCents, description, orderNsu, webhookUrl, redirectUrl, customer }) {
+  const body = {
+    handle: handleOf(s),
+    items: [{ quantity: 1, price: amountCents, description: String(description).slice(0, 120) }],
+    order_nsu: orderNsu,
+  };
+  if (webhookUrl) body.webhook_url = webhookUrl;
+  if (redirectUrl) body.redirect_url = redirectUrl;
+  if (customer?.name || customer?.phone) {
+    body.customer = { name: customer.name || undefined, phone_number: phoneE164(customer.phone, s.default_country_code) };
+  }
+  const d = await call('/links', body, s.infinitepay_api_key || undefined);
+  const url = d.url || d.link || d.checkout_url;
+  if (!url) throw new Error('A InfinitePay não devolveu o link de pagamento');
+  return url;
+}
+
+/** Confere na InfinitePay se o pagamento foi feito. */
+async function paymentCheck(s, { orderNsu, transactionNsu, slug }) {
+  return call('/payment_check', { handle: handleOf(s), order_nsu: orderNsu, transaction_nsu: transactionNsu, slug }, s.infinitepay_api_key || undefined);
+}
+
+/**
+ * Link de pagamento do dia do cliente (cria se não existir).
+ * Reaproveita o link de hoje quando o valor é o mesmo; se o valor mudou, gera outro.
+ * Retorna null se a conta não usa InfinitePay ou se a InfinitePay falhar (a mensagem cai para a chave PIX).
+ */
+async function dailyCharge(db, { client, settings, today, amountCents, siteUrl, create = true }) {
+  if (!enabled(settings) || !(amountCents >= 100)) return null;
+  const existing = await db.one(`SELECT * FROM charges WHERE client_id=$1 AND day=$2 AND status='open' AND amount_cents=$3 ORDER BY id DESC LIMIT 1`,
+    [client.id, today, amountCents]);
+  if (existing) return existing;
+  if (!create) return { url: '(o link de pagamento é gerado no envio)', preview: true };
+  const orderNsu = `emp-${client.id}-${today.replace(/-/g, '')}-${crypto.randomBytes(4).toString('hex')}`;
+  try {
+    const url = await createLink(settings, {
+      amountCents,
+      description: `${settings.business_name || 'Empréstimo'} — parcela(s) ${F.formatDateBR(today)}`,
+      orderNsu,
+      webhookUrl: `${siteUrl}/api/webhooks/infinitepay`,
+      redirectUrl: `${siteUrl}/api/public/infinitepay/retorno`,
+      customer: { name: client.name, phone: client.phone },
+    });
+    // Valor novo no mesmo dia (ex.: pagou parte em dinheiro): o link antigo deixa de valer para o sistema.
+    await db.query("UPDATE charges SET status='replaced' WHERE client_id=$1 AND day=$2 AND status='open'", [client.id, today]);
+    return await db.one(`INSERT INTO charges(owner_id, client_id, day, amount_cents, order_nsu, url) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [client.owner_id, client.id, today, amountCents, orderNsu, url]);
+  } catch (e) {
+    console.error('[infinitepay] link não gerado', e.message);
+    return null;
+  }
+}
+
+module.exports = { API, handleOf, enabled, createLink, paymentCheck, dailyCharge };

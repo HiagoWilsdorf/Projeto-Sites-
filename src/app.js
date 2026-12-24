@@ -4,11 +4,12 @@ const DB = require('./db');
 const F = require('./finance');
 const M = require('./messaging');
 const auth = require('./auth');
+const IP = require('./infinitepay');
 const { runAutomations, dailySlots, buildDigest, digestTemplate, dailyPosition } = require('./scheduler');
 const { createStorage, LIMITS } = require('./storage');
 const backup = require('./backup');
 
-const SECRET_KEYS = ['wa_cloud_token', 'wa_evolution_apikey', 'wa_zapi_token', 'wa_zapi_client_token'];
+const SECRET_KEYS = ['wa_cloud_token', 'wa_evolution_apikey', 'wa_zapi_token', 'wa_zapi_client_token', 'infinitepay_api_key'];
 const MASK = '••••••••';
 const METHODS = ['flat_total', 'simple', 'price', 'interest_only'];
 const FREQS = ['monthly', 'biweekly', 'weekly', 'daily'];
@@ -111,6 +112,32 @@ function createApp(opts = {}) {
       try { await M.handleInbound(db, owner, m, baseUrl(req)); } catch (e) { console.error('[webhook]', e); }
     }
     res.json({ ok: true });
+  });
+
+  // ===================== InfinitePay (público: sem login) =====================
+  // Webhook da InfinitePay (pagamento aprovado). Responde rápido: 200 = ok, 400 = a InfinitePay tenta de novo.
+  app.post('/api/webhooks/infinitepay', async (req, res) => {
+    const b = req.body || {};
+    try {
+      const r = await confirmInfinitePay({ order_nsu: b.order_nsu, transaction_nsu: b.transaction_nsu, slug: b.invoice_slug || b.slug, receipt_url: b.receipt_url });
+      if (r.status === 'not_paid' || r.status === 'missing_data') return res.status(400).json({ ok: false, status: r.status });
+      res.json({ ok: true, status: r.status });
+    } catch (e) {
+      console.error('[infinitepay webhook]', e);
+      res.status(400).json({ ok: false });
+    }
+  });
+
+  // Volta do cliente depois de pagar (parâmetros na URL — também conferidos na InfinitePay)
+  app.get('/api/public/infinitepay/retorno', async (req, res) => {
+    const q = req.query || {};
+    let ok = false;
+    try {
+      const r = await confirmInfinitePay({ order_nsu: q.order_nsu, transaction_nsu: q.transaction_nsu, slug: q.slug, receipt_url: q.receipt_url });
+      ok = r.status === 'paid' || r.status === 'already_paid';
+    } catch (e) { console.error('[infinitepay retorno]', e); }
+    const receipt = /^https:\/\/[^/]*infinitepay\.io\//.test(String(q.receipt_url || '')) ? String(q.receipt_url) : '';
+    res.redirect(`/pago.html?ok=${ok ? 1 : 0}${receipt ? `&recibo=${encodeURIComponent(receipt)}` : ''}`);
   });
 
   // ===================== Cron da Vercel =====================
@@ -638,7 +665,7 @@ function createApp(opts = {}) {
     const rows = await db.query(`SELECT i.*, l.late_fee_percent, l.late_interest_daily, l.installments_count, l.owner_id FROM installments i
       JOIN loans l ON l.id=i.loan_id WHERE l.client_id=$1 AND l.status='active' AND i.status='open' AND i.due_date <= $2 ORDER BY i.due_date, i.number`, [c.id, ref]);
     const s = await DB.accountSettings(db, c.owner_id);
-    const d = await buildDigest(db, { client: c, settings: s, today: ref, rows, templateBody: await digestTemplate(db) });
+    const d = await buildDigest(db, { client: c, settings: s, today: ref, rows, templateBody: await digestTemplate(db), createCharge: !req.body?.preview });
     if (!d) throw bad('Este cliente não tem nada vencendo hoje nem em atraso');
     if (req.body?.preview) return res.json({ body: d.body });
     const msg = await M.dispatch(db, { ownerId: c.owner_id, client: c, loanId: d.loanId, installmentId: d.installmentId, channel: 'whatsapp', kind: 'daily', body: d.body, settings: s });
@@ -832,15 +859,16 @@ function createApp(opts = {}) {
 
   // Recebimento do dia de um cliente: abate primeiro as parcelas mais antigas (de todos os empréstimos ativos),
   // depois a de hoje e, se sobrar, as próximas.
-  api.post('/clients/:id/pay-day', async (req, res) => {
-    const b = req.body || {};
-    const c = await clientFor(req, req.params.id);
-    const paidAt = isDate(b.paid_at) ? b.paid_at : await today();
-    let amount = int(b.amount_cents);
-    if (!(amount > 0)) throw bad('Informe o valor recebido');
+  /**
+   * Abate um valor nas parcelas em aberto do cliente (mais antigas primeiro, depois a de hoje; sobra adianta as próximas).
+   * `q` = transação. Retorna { applied, leftover }.
+   */
+  async function applyClientPayment(q, c, { amountCents, paidAt, method = 'pix', notes = '', waivePenalty = false, carryOver = true }) {
+    let amount = amountCents;
     const total = amount;
     const touched = new Set();
-    const applied = await db.tx(async (q) => {
+    const b = { method, notes, waive_penalty: waivePenalty, carry_over: carryOver };
+    {
       const rows = await q.query(`SELECT i.*, l.late_fee_percent, l.late_interest_daily, l.installments_count FROM installments i
         JOIN loans l ON l.id=i.loan_id WHERE l.client_id=$1 AND l.status='active' AND i.status='open' ORDER BY i.due_date, l.id, i.number`, [c.id]);
       if (!rows.length) throw bad('Este cliente não tem parcelas em aberto');
@@ -866,12 +894,18 @@ function createApp(opts = {}) {
       if (!out.length) throw bad('Nada a pagar');
       for (const id of touched) await refreshLoanStatus(q, id);
       await logNote(q, { ownerId: c.owner_id, clientId: c.id, loanId: out[0].loan_id, installmentId: out[0].installment_id, kind: 'receipt',
-        body: `Pagamento recebido: ${F.formatBRL(total - amount)} (${out.map((a) => `#${a.loan_id} parcela ${a.number}${a.settled ? ' quitada' : ' parcial'}`).join(', ')}).` });
-      return out;
-    });
+        body: `Pagamento recebido${notes ? ` (${notes})` : ''}: ${F.formatBRL(total - amount)} (${out.map((a) => `#${a.loan_id} parcela ${a.number}${a.settled ? ' quitada' : ' parcial'}`).join(', ')}).` });
+      return { applied: out, leftover: amount };
+    }
+  }
+
+  /** Recibo do pagamento no WhatsApp (se configurado). */
+  async function sendPaymentReceipt(c, applied, paidCents, force) {
     const s = await DB.accountSettings(db, c.owner_id);
     let receipt = null;
-    if (b.send_receipt ?? s.send_receipt_on_payment === '1') {
+    const amount = 0;
+    const total = paidCents;
+    if (force ?? s.send_receipt_on_payment === '1') {
       const tpl = await db.one("SELECT body FROM templates WHERE name ILIKE 'Recibo%' ORDER BY id LIMIT 1");
       if (tpl) {
         const ref = await today();
@@ -886,8 +920,55 @@ function createApp(opts = {}) {
         receipt = await withLink(await M.dispatch(db, { ownerId: c.owner_id, client: c, loanId: loan.id, installmentId: inst.id, channel: 'whatsapp', kind: 'receipt', body, settings: s }), c.phone);
       }
     }
-    res.json({ applied, leftover_cents: amount, receipt });
+    return receipt;
+  }
+
+  api.post('/clients/:id/pay-day', async (req, res) => {
+    const b = req.body || {};
+    const c = await clientFor(req, req.params.id);
+    const paidAt = isDate(b.paid_at) ? b.paid_at : await today();
+    const amount = int(b.amount_cents);
+    if (!(amount > 0)) throw bad('Informe o valor recebido');
+    const r = await db.tx((q) => applyClientPayment(q, c, { amountCents: amount, paidAt, method: str(b.method || 'pix', 30), notes: str(b.notes, 300), waivePenalty: !!b.waive_penalty, carryOver: b.carry_over !== false }));
+    const receipt = await sendPaymentReceipt(c, r.applied, amount - r.leftover, b.send_receipt);
+    res.json({ applied: r.applied, leftover_cents: r.leftover, receipt });
   });
+
+  // ===================== InfinitePay: baixa automática =====================
+  /**
+   * Confirma na InfinitePay e dá baixa. Só paga se /payment_check disser paid:true
+   * (o webhook não tem assinatura e a URL de retorno pode ser montada por qualquer um).
+   */
+  async function confirmInfinitePay({ order_nsu, transaction_nsu, slug, receipt_url }) {
+    const charge = order_nsu ? await db.one('SELECT * FROM charges WHERE order_nsu=$1', [String(order_nsu)]) : null;
+    if (!charge) return { status: 'unknown_order' };
+    if (charge.status === 'paid') return { status: 'already_paid', charge };
+    if (!transaction_nsu || !slug) return { status: 'missing_data' };
+    const s = await DB.accountSettings(db, charge.owner_id);
+    const check = await IP.paymentCheck(s, { orderNsu: charge.order_nsu, transactionNsu: String(transaction_nsu), slug: String(slug) });
+    if (!(check?.success && check?.paid)) return { status: 'not_paid', check };
+    const c = await db.one('SELECT * FROM clients WHERE id=$1', [charge.client_id]);
+    const paidAt = await today();
+    const result = await db.tx(async (q) => {
+      // Trava contra duplicidade (webhook repetido + retorno do cliente ao mesmo tempo)
+      const upd = await q.query(`UPDATE charges SET status='paid', paid_at=now(), transaction_nsu=$2, invoice_slug=$3, paid_amount_cents=$4, capture_method=$5, receipt_url=$6
+        WHERE id=$1 AND status<>'paid' RETURNING id`, [charge.id, String(transaction_nsu), String(slug), int(check.paid_amount) || charge.amount_cents, str(check.capture_method, 30), str(receipt_url, 500) || null]);
+      if (!upd.length) return null;
+      // Credita o valor da cobrança (paid_amount pode incluir juros do cartão parcelado, que ficam com a InfinitePay)
+      const credit = Math.min(charge.amount_cents, int(check.paid_amount) || charge.amount_cents);
+      const [open] = await q.query("SELECT 1 FROM installments i JOIN loans l ON l.id=i.loan_id WHERE l.client_id=$1 AND l.status='active' AND i.status='open' LIMIT 1", [c.id]);
+      if (!open) {
+        await logNote(q, { ownerId: c.owner_id, clientId: c.id, body: `InfinitePay: pagamento de ${F.formatBRL(credit)} recebido, mas não havia parcelas em aberto. Verifique.` });
+        return { applied: [], leftover: credit, credit };
+      }
+      const r = await applyClientPayment(q, c, { amountCents: credit, paidAt, method: `infinitepay_${check.capture_method || 'pix'}`.slice(0, 30), notes: `InfinitePay ${check.capture_method === 'credit_card' ? 'cartão' : 'Pix'} · NSU ${transaction_nsu}` });
+      return { ...r, credit };
+    });
+    if (!result) return { status: 'already_paid', charge };
+    if (result.applied.length) await sendPaymentReceipt(c, result.applied, result.credit - result.leftover);
+    return { status: 'paid', charge, applied: result.applied };
+  }
+
 
   api.put('/installments/:id', async (req, res) => {
     const inst = await installmentFor(req, req.params.id);
@@ -942,6 +1023,8 @@ function createApp(opts = {}) {
     const clientIds = [...groups.keys()];
     const lastByClient = new Map((await db.query(`SELECT DISTINCT ON (client_id) client_id, created_at, kind, status FROM messages
       WHERE direction='out' AND client_id = ANY($1::int[]) ORDER BY client_id, id DESC`, [clientIds])).map((m) => [m.client_id, m]));
+    const charges = new Map((await db.query(`SELECT DISTINCT ON (client_id) client_id, url, amount_cents, status, created_at FROM charges
+      WHERE day=$1 AND client_id = ANY($2::int[]) AND status='open' ORDER BY client_id, id DESC`, [ref, clientIds])).map((x) => [x.client_id, x]));
     const byClient = [...groups.entries()].map(([clientId, items]) => {
       const pos = dailyPosition(items, ref);
       const oldest = [...pos.late, ...pos.due][0];
@@ -950,6 +1033,7 @@ function createApp(opts = {}) {
         account_name: names[items[0].owner_id], due_cents: pos.due_cents, late_cents: pos.late_cents, total_cents: pos.total_cents,
         due_count: pos.due.length, late_count: pos.late.length, max_days_late: pos.max_days_late,
         first_installment: oldest, installment_ids: items.map((i) => i.id), last_message: lastByClient.get(clientId) || null,
+        charge: charges.get(clientId) || null,
       };
     }).sort((a, b) => b.max_days_late - a.max_days_late || b.total_cents - a.total_cents);
     const pr = [ref];

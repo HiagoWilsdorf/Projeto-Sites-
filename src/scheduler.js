@@ -2,6 +2,7 @@
 const { getSettings, accountSettings } = require('./db');
 const F = require('./finance');
 const M = require('./messaging');
+const IP = require('./infinitepay');
 
 function inWindow(settings) {
   const now = F.nowTimeIn(settings.timezone);
@@ -44,13 +45,23 @@ function digestVars(pos) {
 }
 
 /** Monta o texto da cobrança diária de um cliente (ou null se nada vence hoje nem está atrasado). */
-async function buildDigest(db, { client, settings, today, rows, templateBody }) {
+async function buildDigest(db, { client, settings, today, rows, templateBody, createCharge = true }) {
   const pos = dailyPosition(rows, today);
   if (!pos.total_cents) return null;
   const first = pos.due[0] || pos.late[0];
   const loan = await db.one('SELECT * FROM loans WHERE id=$1', [first.loan_id]);
-  const body = M.render(templateBody, await M.buildContext(db, { settings, client, loan, installment: first, extra: digestVars(pos) }));
-  return { body, loanId: loan.id, installmentId: first.id, pos };
+  // InfinitePay: link de pagamento do valor para ficar em dia (Pix ou cartão), com baixa automática.
+  const charge = /\{(pagamento|link_pagamento)\}/.test(templateBody)
+    ? await IP.dailyCharge(db, { client, settings, today, amountCents: pos.total_cents, siteUrl: M.siteUrl(), create: createCharge })
+    : null;
+  const pix = settings.pix_key || '(consulte-nos)';
+  const extra = {
+    ...digestVars(pos),
+    link_pagamento: charge ? charge.url : `Chave PIX: ${pix}`,
+    pagamento: charge ? `Pague pelo link (Pix ou cartão):\n${charge.url}` : `Chave PIX: ${pix}`,
+  };
+  const body = M.render(templateBody, await M.buildContext(db, { settings, client, loan, installment: first, extra }));
+  return { body, loanId: loan.id, installmentId: first.id, pos, charge };
 }
 
 const DEFAULT_SLOTS = [['07:00', 'Cobrança diária'], ['09:40', 'Cobrança diária — 2º aviso'], ['12:00', 'Cobrança diária — 3º aviso']];
@@ -199,7 +210,7 @@ async function runAutomations(db, opts = {}) {
       if (sentKeys.has(key)) continue;
       const client = await memo(cache.c, clientId, () => db.one('SELECT * FROM clients WHERE id=$1', [clientId]));
       const settings = await memo(cache.s, rows[0].owner_id, () => accountSettings(db, rows[0].owner_id));
-      const d = await buildDigest(db, { client, settings, today, rows, templateBody: tpl });
+      const d = await buildDigest(db, { client, settings, today, rows, templateBody: tpl, createCharge: !opts.dryRun });
       if (!d) continue;
       await deliver({ ownerId: rows[0].owner_id, client, loanId: d.loanId, installmentId: d.installmentId, dedupeKey: key, channel: 'whatsapp', kind: 'daily', body: d.body, settings }, (slot ? slot.template_name : 'Cobrança diária'));
     }

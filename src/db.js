@@ -252,6 +252,25 @@ CREATE INDEX IF NOT EXISTS idx_msg_client ON messages(client_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_msg_status ON messages(status);
 CREATE INDEX IF NOT EXISTS idx_msg_dedupe_recent ON messages(created_at) WHERE dedupe_key IS NOT NULL;
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS skip_days TEXT NOT NULL DEFAULT '';
+-- Links de pagamento da InfinitePay (1 por cliente por dia; baixa automática confirmada na InfinitePay)
+CREATE TABLE IF NOT EXISTS charges (
+  id SERIAL PRIMARY KEY,
+  owner_id INTEGER REFERENCES users(id),
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  day TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  order_nsu TEXT NOT NULL UNIQUE,
+  url TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  invoice_slug TEXT,
+  transaction_nsu TEXT,
+  paid_amount_cents INTEGER,
+  capture_method TEXT,
+  receipt_url TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  paid_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_charges_client_day ON charges(client_id, day);
 `;
 
 const DEFAULT_TEMPLATES = [
@@ -268,11 +287,11 @@ const DEFAULT_TEMPLATES = [
   ['Recibo de pagamento',
     'Olá {primeiro_nome}! Confirmamos o recebimento de {valor_pago} referente à parcela {parcela}. Saldo devedor restante: {saldo_devedor}. Obrigado!\n\n{empresa}'],
   ['Cobrança diária',
-    '{Bom dia|Olá|Oi|Bom dia, tudo bem}, {primeiro_nome}! {☀️|🙂|👋|}\n\n{resumo_hoje}\n\n{Total para ficar em dia|Valor para ficar em dia|Total de hoje}: *{total_em_dia}*\nChave PIX: {pix}\n\n{Depois de pagar, envie o comprovante por aqui.|Assim que pagar, me mande o comprovante por aqui.|Após o pagamento, envie o comprovante aqui, por favor.} {Obrigado!|Obrigado 🙏|Valeu!}\n{empresa}'],
+    '{Bom dia|Olá|Oi|Bom dia, tudo bem}, {primeiro_nome}! {☀️|🙂|👋|}\n\n{resumo_hoje}\n\n{Total para ficar em dia|Valor para ficar em dia|Total de hoje}: *{total_em_dia}*\n\n{pagamento}\n\n{O pagamento é confirmado na hora, não precisa mandar comprovante.|Assim que pagar, a baixa é automática.} {Obrigado!|Obrigado 🙏|Valeu!}\n{empresa}'],
   ['Cobrança diária — 2º aviso',
-    '{Oi|Olá}, {primeiro_nome}! Passando para lembrar da sua parcela de hoje, que ainda não identificamos o pagamento.\n\n{resumo_hoje}\n\nTotal: *{total_em_dia}*\nChave PIX: {pix}\n\n{Se já pagou, é só enviar o comprovante por aqui.|Se já pagou, me mande o comprovante, por favor.}\n{empresa}'],
+    '{Oi|Olá}, {primeiro_nome}! Passando para lembrar da sua parcela de hoje, que ainda não identificamos o pagamento.\n\n{resumo_hoje}\n\nTotal: *{total_em_dia}*\n\n{pagamento}\n\nSe já pagou, desconsidere esta mensagem.\n{empresa}'],
   ['Cobrança diária — 3º aviso',
-    '{primeiro_nome}, {seu pagamento de hoje ainda está pendente.|ainda não recebemos o pagamento de hoje.}\n\n{resumo_hoje}\n\nTotal para ficar em dia: *{total_em_dia}*\nChave PIX: {pix}\n\nPor favor, regularize ainda hoje ou responda esta mensagem para combinarmos.\n{empresa}'],
+    '{primeiro_nome}, {seu pagamento de hoje ainda está pendente.|ainda não recebemos o pagamento de hoje.}\n\n{resumo_hoje}\n\nTotal para ficar em dia: *{total_em_dia}*\n\n{pagamento}\n\nPor favor, regularize ainda hoje ou responda esta mensagem para combinarmos.\n{empresa}'],
 ];
 
 const DEFAULT_RULES = [
@@ -338,6 +357,8 @@ const DEFAULT_ACCOUNT_SETTINGS = {
   wa_evolution_url: '', wa_evolution_instance: '', wa_evolution_apikey: '',
   wa_zapi_instance: '', wa_zapi_token: '', wa_zapi_client_token: '',
   wa_webhook_url: '',
+  infinitepay_handle: '',   // InfiniteTag sem o $ (ex.: lacreoficial): cobranças com link de pagamento e baixa automática
+  infinitepay_api_key: '',  // opcional (inchk_...)
 };
 
 async function migrate(db) {

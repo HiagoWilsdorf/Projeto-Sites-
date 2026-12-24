@@ -10,7 +10,7 @@ const { getSettings, setSettings } = require('./db');
 
 // Ordem respeita as dependências entre tabelas (usada também na restauração).
 const TABLES = ['users', 'settings', 'templates', 'rules', 'document_types', 'clients', 'applications', 'loans',
-  'installments', 'payments', 'application_files', 'messages'];
+  'installments', 'payments', 'application_files', 'messages', 'charges'];
 const MAGIC = Buffer.from('EMPBKP1');
 const RETENTION_DAYS = 90;
 

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="robots" content="noindex">
+  <title>Pagamento</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/cadastro.css">
+</head>
+<body class="public">
+  <main class="pub-wrap">
+    <div class="card" style="text-align:center;padding:32px 20px">
+      <div id="icon" style="font-size:48px;line-height:1">⏳</div>
+      <h1 id="title" style="margin:12px 0 8px">Pagamento em processamento</h1>
+      <p id="text" class="muted">Assim que a InfinitePay confirmar, a baixa é feita automaticamente. Não precisa enviar comprovante.</p>
+      <a id="receipt" class="btn primary" style="display:none;margin-top:12px" target="_blank" rel="noopener">Ver recibo</a>
+    </div>
+  </main>
+  <script>
+    const q = new URLSearchParams(location.search);
+    if (q.get('ok') === '1') {
+      document.getElementById('icon').textContent = '✅';
+      document.getElementById('title').textContent = 'Pagamento confirmado!';
+      document.getElementById('text').textContent = 'Recebemos o seu pagamento e a baixa já foi feita. Obrigado! Você pode fechar esta página.';
+    }
+    const r = q.get('recibo');
+    if (r && /^https:\/\/[^/]*infinitepay\.io\//.test(r)) { const a = document.getElementById('receipt'); a.href = r; a.style.display = 'inline-flex'; }
+  </script>
+</body>
+</html>

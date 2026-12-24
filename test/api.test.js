@@ -369,7 +369,7 @@ test('empréstimo diário: parcelas sem domingo, 1 cobrança por cliente por dia
 
     // Botão Cobrar (manual) gera o mesmo resumo
     const prev = await admin('POST', `/api/clients/${l.data.client_id}/daily-charge`, { preview: true });
-    assert.ok(prev.data.body.includes('Bom dia'));
+    assert.ok(prev.data.body.includes('Diarista'), prev.data.body);
 
     // Receber o total do dia quita todos os atrasos e a de hoje (abate em sequência)
     const pay = await admin('POST', `/api/clients/${l.data.client_id}/pay-day`, { amount_cents: g.total_cents, send_receipt: false });
@@ -449,4 +449,82 @@ test('cobrança diária em 3 horários (07:00, 09:40, 12:00): 1 mensagem por hor
     await admin('PUT', '/api/settings', { daily_slots: JSON.stringify([{ time: '08:15', template_id: slots[2].template_id }]) });
     assert.deepStrictEqual((await admin('GET', '/api/daily-slots')).data.map((x) => x.time), ['08:15']);
   } finally { await t.close(); }
+});
+
+test('InfinitePay: link na cobrança, webhook conferido no /payment_check e baixa automática (sem duplicar)', async () => {
+  const t = await setup();
+  const realFetch = global.fetch;
+  const calls = [];
+  let paid = false;
+  // Simula a InfinitePay; o resto (servidor de teste) continua com o fetch real.
+  global.fetch = async (url, init) => {
+    const u = String(url);
+    if (!u.startsWith('https://api.checkout.infinitepay.io')) return realFetch(url, init);
+    const body = JSON.parse(init.body);
+    calls.push({ path: new URL(u).pathname, body });
+    const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (u.endsWith('/links')) return json({ url: `https://checkout.infinitepay.io/lacreoficial?lenc=${body.order_nsu}` });
+    if (u.endsWith('/payment_check')) return json(paid && body.transaction_nsu === 'tx-1' ? { success: true, paid: true, amount: 6800, paid_amount: 6800, installments: 1, capture_method: 'pix' } : { success: false });
+    return json({});
+  };
+  try {
+    const admin = t.browser();
+    await admin('POST', '/api/auth/setup', { name: 'Central', email: 'c@x.com', password: 'segredo1' });
+    await admin('PUT', '/api/account-settings', { infinitepay_handle: '$LacreOficial', business_name: 'Lacre' });
+    const today = F.todayIn('America/Sao_Paulo');
+    const l = await admin('POST', '/api/loans', {
+      new_client: { name: 'Pagador Pix', phone: '11955556666' }, principal_cents: 50000, interest_rate: 35, method: 'flat_total',
+      frequency: 'daily', installments_count: 10, start_date: F.addDays(today, -1), first_due_date: today, skip_days: '', send_confirmation: false,
+    });
+    assert.strictEqual(l.status, 201, JSON.stringify(l.data));
+
+    // Pré-visualização não cria link de verdade
+    const prev = await admin('POST', `/api/clients/${l.data.client_id}/daily-charge`, { preview: true });
+    assert.ok(prev.data.body.includes('gerado no envio'), prev.data.body);
+    assert.strictEqual(calls.length, 0);
+
+    const r1 = await runAutomations(t.db, { force: true, slotIndex: 0 });
+    assert.strictEqual(r1.created, 1, JSON.stringify(r1));
+    const link = calls.find((c) => c.path === '/links');
+    assert.strictEqual(link.body.handle, 'lacreoficial');
+    assert.strictEqual(link.body.items[0].price, 6800);
+    assert.ok(link.body.webhook_url.endsWith('/api/webhooks/infinitepay'));
+    const msg = (await admin('GET', '/api/messages?status=pending_manual')).data[0];
+    assert.ok(msg.body.includes(`lenc=${link.body.order_nsu}`), msg.body);
+    assert.ok(!/comprovante por aqui/.test(msg.body));
+    const day = (await admin('GET', '/api/collections')).data.by_client[0];
+    assert.strictEqual(day.charge.amount_cents, 6800);
+
+    // 2º horário reaproveita o mesmo link (mesmo valor)
+    await runAutomations(t.db, { force: true, slotIndex: 1 });
+    assert.strictEqual(calls.filter((c) => c.path === '/links').length, 1);
+
+    const hook = (b) => t.browser()('POST', '/api/webhooks/infinitepay', b);
+    // Webhook falso (pagamento não confirmado na InfinitePay) não dá baixa
+    const fake = await hook({ order_nsu: link.body.order_nsu, transaction_nsu: 'tx-1', invoice_slug: 'sl-1', amount: 6800, paid_amount: 6800 });
+    assert.strictEqual(fake.status, 400);
+    assert.strictEqual((await admin('GET', '/api/collections')).data.by_client.length, 1, 'continua devendo');
+    assert.strictEqual((await hook({ order_nsu: 'nao-existe', transaction_nsu: 'x', invoice_slug: 'y' })).status, 200);
+
+    // Pagamento real confirmado: baixa automática
+    paid = true;
+    const ok = await hook({ order_nsu: link.body.order_nsu, transaction_nsu: 'tx-1', invoice_slug: 'sl-1', amount: 6800, paid_amount: 6800, capture_method: 'pix' });
+    assert.strictEqual(ok.status, 200, JSON.stringify(ok.data));
+    assert.strictEqual(ok.data.status, 'paid');
+    const after = (await admin('GET', '/api/collections')).data;
+    assert.strictEqual(after.by_client.length, 0, 'pagou o dia');
+    assert.strictEqual(after.received_today, 6800);
+
+    // Webhook repetido + volta do cliente: não paga duas vezes
+    assert.strictEqual((await hook({ order_nsu: link.body.order_nsu, transaction_nsu: 'tx-1', invoice_slug: 'sl-1' })).data.status, 'already_paid');
+    const back = await t.browser()('GET', `/api/public/infinitepay/retorno?order_nsu=${link.body.order_nsu}&transaction_nsu=tx-1&slug=sl-1`);
+    assert.ok([200, 302].includes(back.status));
+    assert.strictEqual((await admin('GET', '/api/collections')).data.received_today, 6800);
+    const pays = await t.db.query('SELECT * FROM payments');
+    assert.strictEqual(pays.length, 1);
+    assert.strictEqual(pays[0].method, 'infinitepay_pix');
+
+    // Próximo horário do dia: quem pagou não recebe
+    assert.strictEqual((await runAutomations(t.db, { force: true, slotIndex: 2 })).created, 0);
+  } finally { global.fetch = realFetch; await t.close(); }
 });
