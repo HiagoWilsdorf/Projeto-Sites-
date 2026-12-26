@@ -272,6 +272,8 @@ CREATE TABLE IF NOT EXISTS charges (
 );
 CREATE INDEX IF NOT EXISTS idx_charges_client_day ON charges(client_id, day);
 ALTER TABLE charges ADD COLUMN IF NOT EXISTS price_cents INTEGER;
+-- Mensagens recebidas de quem não é cliente nem cadastro não ficam no site
+DELETE FROM messages WHERE direction='in' AND client_id IS NULL AND application_id IS NULL;
 `;
 
 const DEFAULT_TEMPLATES = [

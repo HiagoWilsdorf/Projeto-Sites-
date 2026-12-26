@@ -238,6 +238,8 @@ async function handleInbound(db, owner, m, baseUrl) {
   }
   // Número que não é cliente nem tem cadastro: o site não guarda nem responde.
   if (!client && !application) return { ignored: true };
+  // Com o atendimento automático desligado, as conversas ficam só no WhatsApp (o site não guarda).
+  if (s.bot_enabled !== '1') return { client, application, isNew, stored: false };
   try {
     await db.query(`INSERT INTO messages(owner_id, client_id, application_id, dedupe_key, direction, channel, kind, phone, body, status, provider_id)
       VALUES ($1,$2,$3,$4,'in','whatsapp','inbound',$5,$6,'received',$7)`,
