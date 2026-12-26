@@ -748,10 +748,30 @@ function createApp(opts = {}) {
     const num = (v, d) => (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : Number(d));
     const roundUp = ['simple', 'flat_total'].includes(method)
       && (b.round_up !== undefined ? !(b.round_up === false || b.round_up === 0 || b.round_up === 'false' || b.round_up === '0' || b.round_up === '') : g.round_installments === '1');
-    return { principal, rate, method, frequency, count, start, firstDue, skipDays, roundUp,
+    // Cota fixa + total (empréstimos trazidos de outro sistema): N−1 parcelas da cota e a última com o que falta.
+    const fixedInstallment = int(b.installment_cents) || 0;
+    const fixedTotal = int(b.total_cents) || 0;
+    if (fixedInstallment || fixedTotal) {
+      if (!(fixedInstallment > 0 && fixedTotal > principal)) throw bad('Informe a cota e o total a receber (maior que o valor emprestado)');
+      const last = fixedTotal - fixedInstallment * (count - 1);
+      if (!(last > 0 && last <= fixedInstallment)) throw bad('Cota e total não fecham com o número de parcelas');
+    }
+    return { principal, rate, method, frequency, count, start, firstDue, skipDays, roundUp, fixedInstallment, fixedTotal,
       lateFee: num(b.late_fee_percent, g.default_late_fee_percent), lateDaily: num(b.late_interest_daily, g.default_late_interest_daily), notes: str(b.notes, 4000) };
   }
-  const schedule = (inp) => F.buildSchedule({ principalCents: inp.principal, rate: inp.rate, method: inp.method, count: inp.count, firstDueDate: inp.firstDue, frequency: inp.frequency, skipDays: inp.skipDays, roundUp: inp.roundUp });
+  const schedule = (inp) => {
+    const rows = F.buildSchedule({ principalCents: inp.principal, rate: inp.rate, method: inp.method, count: inp.count, firstDueDate: inp.firstDue, frequency: inp.frequency, skipDays: inp.skipDays, roundUp: inp.roundUp });
+    if (!inp.fixedInstallment) return rows;
+    const total = inp.fixedTotal;
+    let principalLeft = inp.principal;
+    return rows.map((r, i) => {
+      const last = i === rows.length - 1;
+      const amount = last ? total - inp.fixedInstallment * (rows.length - 1) : inp.fixedInstallment;
+      const pc = last ? principalLeft : Math.round((inp.principal * amount) / total);
+      principalLeft -= pc;
+      return { ...r, amount_cents: amount, principal_cents: pc, interest_cents: amount - pc };
+    });
+  };
 
   api.post('/loans/simulate', async (req, res) => {
     const inp = await loanInput(req.body || {});
