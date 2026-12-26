@@ -40,4 +40,19 @@ async function scores(db, clientIds, today) {
   return out;
 }
 
-module.exports = { THRESHOLDS, LATE_PENALTY, scoreFrom, scores };
+/**
+ * Zona do cliente pela quantidade de parcelas vencidas em aberto.
+ * limits = "3,7,14": verde até 3, amarelo até 7, vermelho até 14, preto acima.
+ */
+const ZONES = ['verde', 'amarelo', 'vermelho', 'preto'];
+function parseZoneLimits(v) {
+  const n = String(v || '').split(/[,;\s]+/).map((x) => parseInt(x, 10)).filter((x) => Number.isFinite(x) && x >= 0);
+  return n.length === 3 && n[0] < n[1] && n[1] < n[2] ? n : [3, 7, 14];
+}
+function zoneOf(overdueCount, limits) {
+  const [g, y, r] = parseZoneLimits(limits);
+  const c = Number(overdueCount) || 0;
+  return c <= g ? 'verde' : c <= y ? 'amarelo' : c <= r ? 'vermelho' : 'preto';
+}
+
+module.exports = { THRESHOLDS, LATE_PENALTY, ZONES, scoreFrom, scores, parseZoneLimits, zoneOf };

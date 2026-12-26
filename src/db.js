@@ -347,6 +347,7 @@ const DEFAULT_SETTINGS = {
   default_method: 'flat_total',
   default_rate: '35',
   default_installments: '10',
+  zone_limits: '3,7,14',          // zonas por parcelas em atraso: verde até 3, amarelo até 7, vermelho até 14, preto acima
   round_installments: '1',        // parcela arredondada para cima em reais inteiros
   // Planos prontos (valor emprestado em centavos e nº de parcelas); juros, cálculo e frequência vêm dos padrões.
   loan_plans: '[{"principal_cents":50000,"count":10},{"principal_cents":50000,"count":20}]',

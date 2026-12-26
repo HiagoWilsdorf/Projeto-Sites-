@@ -150,3 +150,9 @@ test('pausa: nenhuma cobrança automática antes da data de retorno', async () =
   const r = await S.runAutomations(db, { cron: true, force: true }).catch((e) => ({ skipped: 'erro ' + e.message }));
   assert.ok(String(r.skipped).includes('pausadas'), r.skipped);
 });
+
+test('zonas por parcelas em atraso: verde, amarelo, vermelho, preto', () => {
+  const S = require('../src/score');
+  assert.deepEqual([0, 3, 4, 7, 8, 14, 15].map((n) => S.zoneOf(n, '3,7,14')), ['verde', 'verde', 'amarelo', 'amarelo', 'vermelho', 'vermelho', 'preto']);
+  assert.equal(S.zoneOf(5, 'lixo'), 'amarelo');
+});

@@ -272,6 +272,7 @@ async function start() {
   ACCOUNTS = me.accounts || [];
   if (getScope() && !ACCOUNTS.some((a) => String(a.id) === getScope())) setScope('');
   SYSTEM_NAME = me.system_name || 'Empréstimos';
+  if (Array.isArray(me.zone_limits)) ZONE_LIMITS = me.zone_limits;
   $('#app').innerHTML = '';
   shell();
   document.title = me.system_name || document.title;
@@ -637,24 +638,44 @@ async function runAutomationsUI(btn, after) {
   }, btn);
 }
 
+// ---------- Zonas (por parcelas em atraso) ----------
+const ZONE_INFO = { verde: { label: 'Verde' }, amarelo: { label: 'Amarela' }, vermelho: { label: 'Vermelha' }, preto: { label: 'Preta' } };
+let ZONE_LIMITS = [3, 7, 14];
+function zoneRange(z) {
+  const [g, y, r] = ZONE_LIMITS;
+  return { verde: `até ${g} parcela(s) em atraso`, amarelo: `${g + 1} a ${y} em atraso`, vermelho: `${y + 1} a ${r} em atraso`, preto: `mais de ${r} em atraso` }[z] || '';
+}
+function zoneBadge(c, withLabel) {
+  const z = ZONE_INFO[c.zone] ? c.zone : 'verde';
+  return `<span class="zone-badge z-${z}" title="Zona ${ZONE_INFO[z].label} · ${esc(zoneRange(z))}"><span class="zone-dot"></span>${withLabel ? `Zona ${ZONE_INFO[z].label} · ` : ''}${c.overdue_count || 0}</span>`;
+}
+
 // ---------- Clientes ----------
 async function pageClients(main, query) {
   const archived = query?.get?.('arquivados') === '1';
   const q = query?.get?.('q') || '';
   const starsF = query?.get?.('score') || '';
-  const list = await api('GET', `/clients?q=${encodeURIComponent(q)}${archived ? '&archived=1' : ''}${starsF ? `&stars=${encodeURIComponent(starsF)}` : ''}`);
-  const qs = (o) => { const u = new URLSearchParams(); const v = { q, score: starsF, arquivados: archived ? '1' : '', ...o }; for (const [k, x] of Object.entries(v)) if (x) u.set(k, x); const t = u.toString(); return `/clientes${t ? '?' + t : ''}`; };
+  const zoneF = ZONE_INFO[query?.get?.('zona')] ? query.get('zona') : '';
+  const all = await api('GET', `/clients?q=${encodeURIComponent(q)}${archived ? '&archived=1' : ''}${starsF ? `&stars=${encodeURIComponent(starsF)}` : ''}`);
+  const count = Object.fromEntries(Object.keys(ZONE_INFO).map((z) => [z, all.filter((c) => c.zone === z).length]));
+  const list = zoneF ? all.filter((c) => c.zone === zoneF) : all;
+  const qs = (o) => { const u = new URLSearchParams(); const v = { q, score: starsF, zona: zoneF, arquivados: archived ? '1' : '', ...o }; for (const [k, x] of Object.entries(v)) if (x) u.set(k, x); const t = u.toString(); return `/clientes${t ? '?' + t : ''}`; };
   main.innerHTML = `<div class="page-head"><div><h1>Clientes</h1><div class="muted small">${list.length} cliente(s)</div></div>
     <div class="actions"><button class="btn primary" id="new-client">+ Novo cliente</button></div></div>
     <div class="toolbar"><input id="q" placeholder="Buscar por nome, telefone, CPF ou tag" value="${esc(q)}">
       <select id="score-f" style="max-width:220px">${[['', 'Score: todos'], ['5', '★★★★★ Melhores (5)'], ['4+', '★★★★ 4 ou mais'], ['3+', '★★★ 3 ou mais'], ['2+', '★★ 2 ou mais'], ['1+', '★ 1 ou mais'], ['0', '☆ Sem estrelas']].map(([v, l]) => `<option value="${v}" ${v === starsF ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label class="check" style="margin:0"><input type="checkbox" id="arch" ${archived ? 'checked' : ''}> Arquivados</label></div>
-    <div class="card">${list.length ? `<div class="table-wrap"><table><thead><tr><th>Nome</th>${showAccountCol() ? '<th>Conta</th>' : ''}<th>Telefone</th><th>Score</th><th class="right">Saldo devedor</th><th class="right">Em atraso</th></tr></thead><tbody>
-      ${list.map((c) => `<tr class="click" data-id="${c.id}"><td><strong>${esc(c.name)}</strong>${c.tags ? `<div class="small muted">${esc(c.tags)}</div>` : ''}</td>${showAccountCol() ? `<td class="small">${esc(c.account_name || '')}</td>` : ''}
+    <div class="zone-tabs"><button class="zone-tab ${zoneF ? '' : 'active'}" data-zone="">Todas <b>${all.length}</b></button>
+      ${Object.entries(ZONE_INFO).map(([z, i]) => `<button class="zone-tab z-${z} ${zoneF === z ? 'active' : ''}" data-zone="${z}" title="${esc(zoneRange(z))}"><span class="zone-dot"></span>${i.label} <b>${count[z]}</b></button>`).join('')}</div>
+    ${list.length ? Object.keys(ZONE_INFO).filter((z) => list.some((c) => c.zone === z)).map((z) => `<div class="card zone-card z-${z}"><div class="zone-head"><span class="zone-dot"></span><strong>Zona ${ZONE_INFO[z].label}</strong><span class="muted small">${esc(zoneRange(z))} · ${list.filter((c) => c.zone === z).length} cliente(s)</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Nome</th>${showAccountCol() ? '<th>Conta</th>' : ''}<th>Telefone</th><th>Score</th><th class="right">Parcelas atrasadas</th><th class="right">Saldo devedor</th><th class="right">Em atraso</th></tr></thead><tbody>
+      ${list.filter((c) => c.zone === z).map((c) => `<tr class="click" data-id="${c.id}"><td><strong>${esc(c.name)}</strong>${c.tags ? `<div class="small muted">${esc(c.tags)}</div>` : ''}</td>${showAccountCol() ? `<td class="small">${esc(c.account_name || '')}</td>` : ''}
       <td class="nowrap">${esc(c.phone || '—')}</td><td class="stars nowrap" title="${c.score_detail ? `${c.score_detail.points} pontos · ${c.score_detail.on_time} em dia · ${c.score_detail.late + c.score_detail.overdue} atrasadas` : ''}">${stars(c.score)}</td>
+      <td class="num right">${zoneBadge(c)}</td>
       <td class="num right">${brl(c.balance_cents)}</td>
       <td class="num right">${c.overdue_cents ? `<span class="badge danger">${brl(c.overdue_cents)} · ${c.max_days_late}d</span>` : '<span class="muted">—</span>'}</td></tr>`).join('')}
-    </tbody></table></div>` : '<div class="empty">Nenhum cliente encontrado</div>'}</div>`;
+    </tbody></table></div></div>`).join('') : '<div class="card"><div class="empty">Nenhum cliente encontrado</div></div>'}`;
+  for (const b of $$('.zone-tab', main)) b.onclick = () => go(qs({ zona: b.dataset.zone }));
   let timer;
   $('#q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => go(qs({ q: e.target.value })), 350); };
   $('#arch').onchange = (e) => go(qs({ arquivados: e.target.checked ? '1' : '' }));
@@ -716,7 +737,7 @@ async function pageClient(main, id) {
   const overdue = c.loans.reduce((s, l) => s + (l.status === 'active' ? l.overdue_cents : 0), 0);
   const reload = () => pageClient(main, id);
   main.innerHTML = `<div class="page-head"><div><a href="#/clientes" class="small">← Clientes</a><h1>${esc(c.name)} ${c.archived ? '<span class="badge">Arquivado</span>' : ''}</h1>
-    <div class="muted small">${esc(c.phone || 'sem telefone')} ${c.document ? '· CPF ' + esc(c.document) : ''} · <span class="stars">${stars(c.score)}</span>${isAdmin() ? ` · Conta: <strong>${esc(c.account_name || '')}</strong>` : ''}</div></div>
+    <div class="muted small">${esc(c.phone || 'sem telefone')} ${c.document ? '· CPF ' + esc(c.document) : ''} · <span class="stars">${stars(c.score)}</span> · ${zoneBadge(c, true)}${isAdmin() ? ` · Conta: <strong>${esc(c.account_name || '')}</strong>` : ''}</div></div>
     <div class="actions">
       ${c.wa_link ? `<a class="btn wa" href="${esc(c.wa_link)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
       <button class="btn" id="send-msg">Enviar mensagem</button>
@@ -1500,6 +1521,7 @@ async function pageSettings(main, query) {
         <div class="field"><label>Cálculo</label><select name="default_method">${Object.entries(METHOD).map(([k, v]) => `<option value="${k}" ${k === g.default_method ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
         <div class="field"><label>Juros (%)</label><input name="default_rate" inputmode="decimal" value="${esc(g.default_rate)}"></div>
         <div class="field"><label>Nº de parcelas</label><input type="number" min="1" name="default_installments" value="${esc(g.default_installments)}"></div>
+        <div class="field full"><label>Zonas de clientes (limites de parcelas em atraso: verde, amarela, vermelha)</label><input name="zone_limits" value="${esc(g.zone_limits || '3,7,14')}" placeholder="3,7,14"><div class="hint">Ex.: 3,7,14 → Verde até 3 · Amarela 4 a 7 · Vermelha 8 a 14 · Preta acima de 14.</div></div>
         <div class="field full"><label class="check"><input type="checkbox" name="round_installments" ${g.round_installments === '1' ? 'checked' : ''}> Arredondar parcelas para real inteiro (500 + 35% em 20× = R$ 34,00 em vez de R$ 33,75)</label></div>
         <div class="field full"><label>Planos de empréstimo (um por linha: valor × parcelas)</label>
           <textarea name="loan_plans" rows="3" placeholder="500 x 10&#10;500 x 20">${esc(plansToText(g.loan_plans))}</textarea>
