@@ -114,6 +114,8 @@ async function runAutomations(db, opts = {}) {
   if (opts.cron && g.automations_enabled !== '1') { summary.skipped = 'Automações desativadas'; return summary; }
   if (!opts.force && !inWindow(g)) { summary.skipped = `Fora da janela de envio (${g.send_window_start}–${g.send_window_end})`; return summary; }
   const today = F.todayIn(g.timezone);
+  // Pausa: nenhuma cobrança automática antes desta data (ex.: "não enviar nada hoje, só amanhã")
+  if (opts.cron && g.automations_paused_until && today < g.automations_paused_until) { summary.skipped = `Cobranças pausadas até ${F.formatDateBR(g.automations_paused_until)}`; return summary; }
   if (opts.cron && g.skip_sunday_messages === '1' && F.weekday(today) === 0) { summary.skipped = 'Domingo: cobranças automáticas não são enviadas'; return summary; }
 
   const rules = await db.query('SELECT r.*, t.body AS template_body FROM rules r JOIN templates t ON t.id=r.template_id WHERE r.active');

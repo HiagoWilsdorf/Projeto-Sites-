@@ -142,3 +142,11 @@ test('score: começa em 0 e sobe com pagamentos em dia; atraso tira pontos', () 
   assert.strictEqual(S.scoreFrom({ on_time: 10 }).to_next, 5);
   assert.strictEqual(S.scoreFrom({ on_time: 2, overdue: 5 }).points, 0);
 });
+
+test('pausa: nenhuma cobrança automática antes da data de retorno', async () => {
+  const S = require('../src/scheduler');
+  const g = { automations_enabled: '1', automations_paused_until: '2999-01-01', timezone: 'America/Sao_Paulo' };
+  const db = { one: async () => null, query: async (sql) => (/FROM settings/.test(sql) ? Object.entries(g).map(([key, value]) => ({ key, value })) : []), val: async () => 0 };
+  const r = await S.runAutomations(db, { cron: true, force: true }).catch((e) => ({ skipped: 'erro ' + e.message }));
+  assert.ok(String(r.skipped).includes('pausadas'), r.skipped);
+});

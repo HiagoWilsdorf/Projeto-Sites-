@@ -323,6 +323,7 @@ const DEFAULT_SETTINGS = {
   send_receipt_on_payment: '1',
   send_release_message: '1',
   automations_enabled: '1',
+  automations_paused_until: '',   // AAAA-MM-DD: cobranças automáticas só voltam nesta data
   send_window_start: '08:00',
   send_window_end: '20:00',
   bot_enabled: '1',
