@@ -449,6 +449,9 @@ function createApp(opts = {}) {
   api.post('/whatsapp/qr', async (req, res) => {
     try { res.json(await M.connectionQR(await DB.accountSettings(db, targetAccount(req)))); } catch (e) { res.status(400).json({ error: e.message }); }
   });
+  api.post('/whatsapp/disconnect', async (req, res) => {
+    try { res.json(await M.disconnectWhatsApp(await DB.accountSettings(db, targetAccount(req)))); } catch (e) { res.status(400).json({ error: e.message }); }
+  });
   api.post('/whatsapp/test', async (req, res) => {
     const s = await DB.accountSettings(db, targetAccount(req));
     try { res.json({ ok: true, ...(await M.sendWhatsApp(s, String(req.body?.phone || ''), `Teste de envio — ${s.business_name}`)) }); } catch (e) { res.status(400).json({ error: e.message }); }

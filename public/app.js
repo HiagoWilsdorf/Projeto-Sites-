@@ -1541,7 +1541,14 @@ async function pageSettings(main, query) {
     const dot = st.provider === 'manual' ? 'warn' : st.connected ? 'ok' : 'danger';
     const label = st.provider === 'manual' ? 'Modo manual (sem conexão)' : st.connected ? 'Conectado — mensagens saem automaticamente' : 'Desconectado';
     el.innerHTML = `<span class="badge ${dot}">● ${label}</span> <span class="small muted">${esc(st.error || st.detail || '')}</span>
-      ${['evolution', 'zapi', 'zapi_omni'].includes(st.provider) ? `<button type="button" class="btn sm wa" id="wa-qr">${st.connected ? 'Reconectar' : 'Conectar com QR Code'}</button>` : ''}`;
+      ${['evolution', 'zapi', 'zapi_omni'].includes(st.provider) ? (st.connected
+        ? `<button type="button" class="btn sm danger" id="wa-disc">Desconectar este número</button>`
+        : `<button type="button" class="btn sm wa" id="wa-qr">Conectar com QR Code</button>`) : ''}`;
+    const discBtn = $('#wa-disc');
+    if (discBtn) discBtn.onclick = () => guard(async () => {
+      if (!(await confirmDialog('Desconectar este número? As mensagens automáticas param até você conectar outro pelo QR Code.', 'Desconectar'))) return;
+      await api('POST', `/whatsapp/disconnect${qs}`); toast('Número desconectado'); conn();
+    }, discBtn);
     const qrBtn = $('#wa-qr');
     if (qrBtn) qrBtn.onclick = () => guard(async () => {
       const q = await api('POST', `/whatsapp/qr${qs}`);

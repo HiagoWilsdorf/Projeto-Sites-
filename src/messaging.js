@@ -300,7 +300,14 @@ async function connectionStatus(s) {
       const { base, headers } = omni(s);
       const d = await requestJSON(`${base}/zapi/status`, { method: 'GET', headers });
       const connected = !!(d?.connected ?? d?.data?.connected);
-      return { provider: 'zapi_omni', connected, automatic: true, detail: d?.error || (connected ? 'Conectado' : 'Desconectado — conecte pelo QR Code'), can_qr: true };
+      let phone = null; let name = null;
+      if (connected) {
+        const dev = await requestJSON(`${base}/zapi/device`, { method: 'GET', headers }).catch(() => null);
+        phone = dev?.phone || null; name = dev?.name || null;
+      }
+      const num = phone ? `+${phone.slice(0, 2)} ${phone.slice(2, 4)} ${phone.slice(4, -4)}-${phone.slice(-4)}` : '';
+      return { provider: 'zapi_omni', connected, automatic: true, phone, name, can_qr: true, can_disconnect: connected,
+        detail: connected ? `Número conectado: ${num}${name ? ` (${name})` : ''}` : 'Desconectado — conecte pelo QR Code' };
     }
     case 'cloud':
       if (!s.wa_cloud_token || !s.wa_cloud_phone_id) throw new Error('Preencha token e Phone Number ID');
@@ -310,6 +317,14 @@ async function connectionStatus(s) {
       return { provider: 'webhook', connected: !!s.wa_webhook_url, automatic: true, detail: s.wa_webhook_url ? 'Enviando para o seu CRM/automação' : 'Informe a URL' };
     default: return { provider: s.wa_provider, connected: false, automatic: false, detail: 'Provedor desconhecido' };
   }
+}
+
+/** Desconecta o número (o próximo QR Code conecta outro). */
+async function disconnectWhatsApp(s) {
+  if (s.wa_provider === 'zapi_omni') { const { base, headers } = omni(s); await requestJSON(`${base}/zapi/disconnect`, { headers }); return { ok: true }; }
+  if (s.wa_provider === 'zapi') { const { base, headers } = zapi(s); await requestJSON(`${base}/disconnect`, { method: 'GET', headers }); return { ok: true }; }
+  if (s.wa_provider === 'evolution') { const { base, inst, headers } = evo(s); await requestJSON(`${base}/instance/logout/${inst}`, { method: 'DELETE', headers }); return { ok: true }; }
+  throw new Error('Desconectar disponível apenas para Z-API e Evolution API');
 }
 
 /** QR Code para conectar o número (Evolution API / Z-API). */
@@ -348,7 +363,7 @@ async function connectionQR(s) {
 }
 
 module.exports = {
-  needsPacing, omniEnsureWebhook,
+  needsPacing, omniEnsureWebhook, disconnectWhatsApp,
   normalizePhone, waLink, render, siteUrl, applicationLink, loanBalance, buildContext, sendWhatsApp, dispatch,
   parseInbound, handleInbound, botReply, connectionStatus, connectionQR,
 };
