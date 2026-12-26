@@ -40,7 +40,7 @@ async function scores(db, clientIds, today) {
   // Parcelas em atraso para a zona: valor vencido em aberto ÷ valor da parcela (como no sistema antigo:
   // uma parcela paga pela metade não conta como uma inteira atrasada).
   const eq = await db.query(`SELECT client_id, SUM(n)::int AS n FROM (
-      SELECT l.client_id, FLOOR(SUM(i.amount_cents - COALESCE(i.paid_cents, 0))::numeric / NULLIF(MAX(i.amount_cents), 0))::int AS n
+      SELECT l.client_id, ROUND(SUM(i.amount_cents - COALESCE(i.paid_cents, 0))::numeric / NULLIF(MAX(i.amount_cents), 0))::int AS n
       FROM installments i JOIN loans l ON l.id=i.loan_id
       WHERE l.client_id = ANY($1::int[]) AND l.status <> 'canceled' AND i.status='open' AND i.due_date < $2
       GROUP BY l.id, l.client_id) t GROUP BY client_id`, [ids, today]);
