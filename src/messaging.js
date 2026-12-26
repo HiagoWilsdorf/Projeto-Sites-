@@ -236,6 +236,8 @@ async function handleInbound(db, owner, m, baseUrl) {
       [owner.id, randomToken(16), m.phone, (m.name || '').trim() || null]);
     isNew = true;
   }
+  // Número que não é cliente nem tem cadastro: o site não guarda nem responde.
+  if (!client && !application) return { ignored: true };
   try {
     await db.query(`INSERT INTO messages(owner_id, client_id, application_id, dedupe_key, direction, channel, kind, phone, body, status, provider_id)
       VALUES ($1,$2,$3,$4,'in','whatsapp','inbound',$5,$6,'received',$7)`,
