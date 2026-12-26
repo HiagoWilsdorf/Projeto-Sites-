@@ -379,6 +379,23 @@ function createApp(opts = {}) {
     res.status(201).json(auth.publicUser(u));
   });
 
+  api.delete('/accounts/:id', async (req, res) => {
+    adminOnly(req);
+    const u = await db.one('SELECT * FROM users WHERE id=$1', [int(req.params.id)]);
+    if (!u) throw notFound('Conta');
+    if (u.id === req.user.id) throw bad('Você não pode excluir a própria conta');
+    if (u.role === 'admin') throw bad('Mude a conta para afiliado antes de excluir');
+    const used = await db.one(`SELECT (SELECT COUNT(*)::int FROM clients WHERE owner_id=$1) c, (SELECT COUNT(*)::int FROM loans WHERE owner_id=$1) l,
+      (SELECT COUNT(*)::int FROM applications WHERE owner_id=$1) a`, [u.id]);
+    if (used.c || used.l || used.a) throw bad('A conta tem clientes, empréstimos ou cadastros. Desative em vez de excluir.');
+    await db.tx(async (q) => {
+      await q.query('DELETE FROM messages WHERE owner_id=$1', [u.id]);
+      await q.query('DELETE FROM charges WHERE owner_id=$1', [u.id]);
+      await q.query('DELETE FROM users WHERE id=$1', [u.id]);
+    });
+    res.json({ ok: true });
+  });
+
   api.put('/accounts/:id', async (req, res) => {
     adminOnly(req);
     const u = await db.one('SELECT * FROM users WHERE id=$1', [int(req.params.id)]);
