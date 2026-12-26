@@ -855,8 +855,8 @@ async function pageNewLoan(main, query) {
   const form = $('#loan-form');
   const payload = () => {
     const f = formData(form);
-    // Cobrança todos os dias e sem aviso ao cliente no cadastro
-    return { ...f, round_up: !!f.round_up, skip_days: '', send_confirmation: false, principal_cents: toCents(f.principal), interest_rate: Number(String(f.interest_rate).replace(',', '.')) || 0,
+    // Sem parcela aos domingos e sem aviso ao cliente no cadastro
+    return { ...f, round_up: !!f.round_up, skip_days: '0', send_confirmation: false, principal_cents: toCents(f.principal), interest_rate: Number(String(f.interest_rate).replace(',', '.')) || 0,
       late_fee_percent: String(f.late_fee_percent).replace(',', '.'), late_interest_daily: String(f.late_interest_daily).replace(',', '.') };
   };
   let timer;
