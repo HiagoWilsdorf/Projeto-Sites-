@@ -37,6 +37,15 @@ async function scores(db, clientIds, today) {
     WHERE l.client_id = ANY($1::int[]) AND l.status <> 'canceled'
     GROUP BY l.client_id`, [ids, today]);
   for (const r of rows) out.set(Number(r.client_id), scoreFrom(r));
+  // Parcelas em atraso para a zona: valor vencido em aberto ÷ valor da parcela (como no sistema antigo:
+  // uma parcela paga pela metade não conta como uma inteira atrasada).
+  const eq = await db.query(`SELECT client_id, SUM(n)::int AS n FROM (
+      SELECT l.client_id, FLOOR(SUM(i.amount_cents - COALESCE(i.paid_cents, 0))::numeric / NULLIF(MAX(i.amount_cents), 0))::int AS n
+      FROM installments i JOIN loans l ON l.id=i.loan_id
+      WHERE l.client_id = ANY($1::int[]) AND l.status <> 'canceled' AND i.status='open' AND i.due_date < $2
+      GROUP BY l.id, l.client_id) t GROUP BY client_id`, [ids, today]);
+  for (const r of eq) { const sc = out.get(Number(r.client_id)); if (sc) sc.overdue_equiv = Number(r.n) || 0; }
+  for (const sc of out.values()) if (sc.overdue_equiv == null) sc.overdue_equiv = 0;
   return out;
 }
 

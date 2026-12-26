@@ -631,7 +631,7 @@ function createApp(opts = {}) {
     res.json(rows.map((c) => {
       const s = by.get(c.id) || { balance: 0, overdue: 0, max_late: 0 };
       const score = sc.get(c.id);
-      return { ...c, score: score.stars, score_detail: score, zone: SCORE.zoneOf(score.overdue, limits), overdue_count: score.overdue,
+      return { ...c, score: score.stars, score_detail: score, zone: SCORE.zoneOf(score.overdue_equiv, limits), overdue_count: score.overdue_equiv,
         account_name: names[c.owner_id], balance_cents: s.balance, overdue_cents: s.overdue, max_days_late: s.max_late };
     }).filter((c) => {
       if (zoneF && c.zone !== zoneF) return false;
@@ -658,7 +658,7 @@ function createApp(opts = {}) {
     await db.query("UPDATE messages SET status='read' WHERE client_id=$1 AND direction='in' AND status='received'", [c.id]);
     const s = await DB.accountSettings(db, c.owner_id);
     const score = (await SCORE.scores(db, [c.id], ref)).get(c.id);
-    res.json({ ...c, score: score.stars, score_detail: score, zone: SCORE.zoneOf(score.overdue, (await DB.getSettings(db)).zone_limits), overdue_count: score.overdue, account_name: (await accountNames())[c.owner_id], wa_link: c.phone ? M.waLink(c.phone, '', s.default_country_code) : null, loans, messages, payments, files });
+    res.json({ ...c, score: score.stars, score_detail: score, zone: SCORE.zoneOf(score.overdue_equiv, (await DB.getSettings(db)).zone_limits), overdue_count: score.overdue_equiv, account_name: (await accountNames())[c.owner_id], wa_link: c.phone ? M.waLink(c.phone, '', s.default_country_code) : null, loans, messages, payments, files });
   });
 
   api.put('/clients/:id', async (req, res) => {
