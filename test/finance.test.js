@@ -14,7 +14,8 @@ test('juros simples: soma das parcelas = principal + juros', () => {
   const s = F.buildSchedule({ principalCents: 100000, rate: 10, method: 'simple', count: 3, firstDueDate: '2026-12-01', frequency: 'monthly' });
   assert.strictEqual(s.length, 3);
   const total = s.reduce((a, r) => a + r.amount_cents, 0);
-  assert.strictEqual(total, 130000);
+  assert.strictEqual(total, 130002, 'parcelas iguais arredondadas para cima no centavo (3 × 433,34)');
+  assert.ok(s.every((r) => r.amount_cents === 43334));
   assert.strictEqual(s.reduce((a, r) => a + r.principal_cents, 0), 100000);
   assert.deepStrictEqual(s.map((r) => r.due_date), ['2026-12-01', '2027-01-01', '2027-02-01']);
 });
@@ -120,4 +121,11 @@ test('Z-API Omni: envio, status, webhook e mensagem recebida', async () => {
     assert.deepStrictEqual(inb, [{ phone: '5511988887777', name: 'Ana', text: 'oi', id: 'M1' }]);
     assert.deepStrictEqual(M.parseInbound({ message: { _id: 'M2', sender: { identifier: 'X' }, metadata: { from_me: true }, contents: [] } }), []);
   } finally { global.fetch = realFetch; }
+});
+
+test('plano R$ 500 em 24x a 35%: 24 parcelas iguais de R$ 28,13', () => {
+  const s = F.buildSchedule({ principalCents: 50000, rate: 35, method: 'flat_total', count: 24, firstDueDate: '2026-12-27', frequency: 'daily' });
+  assert.ok(s.every((r) => r.amount_cents === 2813));
+  assert.strictEqual(s.reduce((a, r) => a + r.amount_cents, 0), 67512);
+  assert.strictEqual(s[1].due_date, '2026-12-28', 'todos os dias, inclusive domingo');
 });

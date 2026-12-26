@@ -105,7 +105,9 @@ function buildSchedule({ principalCents, rate, method, count, firstDueDate, freq
     // roundUp: parcela arredondada PARA CIMA em reais inteiros, todas iguais
     // (ex.: R$ 500 a 35% em 10x → R$ 675 / 10 = 67,50 → 10 × R$ 68 = R$ 680).
     if (roundUp) totalInterest = Math.ceil((P + totalInterest) / n / 100) * 100 * n - P;
-    // Sem arredondar: parcelas iguais; os centavos que sobram ficam na última.
+    // Sem arredondar para real: parcelas iguais arredondadas para cima no centavo
+    // (ex.: R$ 500 a 35% em 24x → R$ 675 / 24 = 28,125 → 24 × R$ 28,13 = R$ 675,12).
+    else totalInterest = Math.ceil((P + totalInterest) / n) * n - P;
     const total = P + totalInterest;
     const each = Math.floor(total / n);
     let interestLeft = totalInterest;

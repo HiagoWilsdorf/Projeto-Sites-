@@ -818,6 +818,26 @@ function createApp(opts = {}) {
     res.json(await loanWithState(await db.one('SELECT * FROM loans WHERE id=$1', [l.id])));
   });
 
+  // Muda os dias sem parcela de um empréstimo diário e refaz as datas das parcelas em aberto
+  // (a 1ª em aberto mantém a data; as seguintes vêm em sequência).
+  api.post('/loans/:id/skip-days', async (req, res) => {
+    const l = await loanFor(req, req.params.id);
+    if (l.frequency !== 'daily') throw bad('Só para empréstimos diários');
+    if (l.status !== 'active') throw bad('Empréstimo não está ativo');
+    const skip = F.parseSkipDays(req.body?.skip_days ?? '');
+    await db.tx(async (q) => {
+      const open = await q.query("SELECT id, number, due_date FROM installments WHERE loan_id=$1 AND status='open' ORDER BY number", [l.id]);
+      if (open.length) {
+        const start = F.nextBusinessDay(String(open[0].due_date).slice(0, 10), skip);
+        const dates = F.dueDates(start, 'daily', open.length, skip);
+        for (let i = 0; i < open.length; i++) await q.query('UPDATE installments SET due_date=$1 WHERE id=$2', [dates[i], open[i].id]);
+      }
+      await q.query('UPDATE loans SET skip_days=$1 WHERE id=$2', [skip.join(','), l.id]);
+      await logNote(q, { ownerId: l.owner_id, clientId: l.client_id, loanId: l.id, body: `Empréstimo #${l.id}: parcelas em aberto ${skip.length ? 'sem cobrança em alguns dias' : 'passam a vencer todos os dias'}.` });
+    });
+    res.json(await loanWithState(await db.one('SELECT * FROM loans WHERE id=$1', [l.id])));
+  });
+
   api.post('/loans/:id/cancel', async (req, res) => {
     const l = await loanFor(req, req.params.id);
     await db.tx(async (q) => {

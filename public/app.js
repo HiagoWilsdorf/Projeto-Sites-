@@ -826,16 +826,12 @@ async function pageNewLoan(main, query) {
         <div class="field"><label>Nº de parcelas</label><input type="number" name="installments_count" min="1" max="600" value="${Number(query?.get?.('parcelas')) || Number(settings.default_installments) || 1}"></div>
         <div class="field"><label>Cálculo</label><select name="method">${Object.entries(METHOD).map(([k, v]) => `<option value="${k}" ${k === (settings.default_method || 'flat_total') ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
         <div class="field"><label>Juros (<span id="unit">% sobre o contrato</span>)</label><input name="interest_rate" inputmode="decimal" value="${esc(String(settings.default_rate || '20').replace('.', ','))}"></div>
-        <div class="field full" id="skip-box"><label>Dias sem parcela (empréstimo diário)</label>
-          <div class="chips-check"><label class="check"><input type="checkbox" name="skip_sun" ${String(settings.default_skip_days ?? '0').split(',').includes('0') ? 'checked' : ''}> Não cobrar aos domingos</label>
-          <label class="check"><input type="checkbox" name="skip_sat" ${String(settings.default_skip_days ?? '').split(',').includes('6') ? 'checked' : ''}> Não cobrar aos sábados</label></div></div>
         <div class="field full"><label class="check"><input type="checkbox" name="round_up" ${settings.round_installments === '1' ? 'checked' : ''}> Arredondar parcela para real inteiro (ex.: R$ 67,50 → R$ 68,00)</label></div>
         <div class="field"><label>1º vencimento</label><input type="date" name="first_due_date"><div class="hint">Em branco = um período após a data do empréstimo</div></div>
         <div class="field"></div>
         <div class="field"><label>Multa por atraso (%)</label><input name="late_fee_percent" inputmode="decimal" value="${esc(settings.default_late_fee_percent)}"></div>
         <div class="field"><label>Juros de mora (% ao dia)</label><input name="late_interest_daily" inputmode="decimal" value="${esc(settings.default_late_interest_daily)}"></div>
         <div class="field full"><label>Observações / garantia</label><textarea name="notes" rows="3"></textarea></div>
-        <div class="field full"><label class="check"><input type="checkbox" name="send_confirmation" ${settings.send_release_message === '1' ? 'checked' : ''}> Enviar ao cliente, no WhatsApp, a confirmação com todas as datas de cobrança</label></div>
       </div>
       <div class="modal-foot"><a class="btn" href="#/emprestimos">Cancelar</a><button class="btn primary">Cadastrar e liberar</button></div></form>
       <div class="card" id="sim"><h2>Simulação</h2><div class="empty">Preencha o valor para ver as parcelas</div></div>
@@ -843,16 +839,15 @@ async function pageNewLoan(main, query) {
   const form = $('#loan-form');
   const payload = () => {
     const f = formData(form);
-    const skip = [f.skip_sun ? '0' : '', f.skip_sat ? '6' : ''].filter(Boolean).join(',');
-    delete f.skip_sun; delete f.skip_sat;
-    return { ...f, round_up: !!f.round_up, skip_days: skip, principal_cents: toCents(f.principal), interest_rate: Number(String(f.interest_rate).replace(',', '.')) || 0,
+    // Cobrança todos os dias e sem aviso ao cliente no cadastro
+    return { ...f, round_up: !!f.round_up, skip_days: '', send_confirmation: false, principal_cents: toCents(f.principal), interest_rate: Number(String(f.interest_rate).replace(',', '.')) || 0,
       late_fee_percent: String(f.late_fee_percent).replace(',', '.'), late_interest_daily: String(f.late_interest_daily).replace(',', '.') };
   };
   let timer;
   const simulate = () => {
     clearTimeout(timer);
     $('#unit').textContent = form.method.value === 'flat_total' ? '% sobre o contrato' : `% ${FREQ_UNIT[form.frequency.value]}`;
-    $('#skip-box').hidden = form.frequency.value !== 'daily';
+    if ($('#skip-box')) $('#skip-box').hidden = form.frequency.value !== 'daily';
     timer = setTimeout(async () => {
       const p = payload();
       if (!(p.principal_cents > 0) || !$('#sim')) return;
