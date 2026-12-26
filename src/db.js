@@ -326,6 +326,7 @@ const DEFAULT_SETTINGS = {
   send_window_start: '08:00',
   send_window_end: '20:00',
   bot_enabled: '1',
+  signup_messages: '1',          // avisos automáticos do cadastro (recebido, aprovado, recusado, correção)
   bot_new_contact: '1',
   bot_welcome: 'Olá! Obrigado pelo contato com {empresa}. 😊\n\nPara solicitar seu empréstimo, faça seu cadastro e envie os documentos por este link:\n{link}\n\nAssim que recebermos, faremos a análise e retornamos por aqui.',
   bot_pending: 'Olá {primeiro_nome}! Seu cadastro ainda não foi finalizado. Continue por aqui: {link}',

@@ -1397,7 +1397,7 @@ function pageMore(main) {
 }
 
 // ---------- Configurações ----------
-const BOOL_SETTINGS = ['automations_enabled', 'send_receipt_on_payment', 'send_release_message', 'bot_enabled', 'bot_new_contact', 'daily_digest_enabled', 'skip_sunday_messages', 'round_installments'];
+const BOOL_SETTINGS = ['automations_enabled', 'send_receipt_on_payment', 'send_release_message', 'signup_messages', 'bot_enabled', 'bot_new_contact', 'daily_digest_enabled', 'skip_sunday_messages', 'round_installments'];
 function plansToText(json) {
   try { return JSON.parse(json || '[]').map((p) => `${p.principal_cents % 100 ? centsToInput(p.principal_cents) : p.principal_cents / 100} x ${p.count}`).join('\n'); } catch { return ''; }
 }
@@ -1481,6 +1481,7 @@ async function pageSettings(main, query) {
       <div class="field"></div>
       <div class="field full"><label class="check"><input type="checkbox" name="automations_enabled" ${g.automations_enabled === '1' ? 'checked' : ''}> Enviar cobranças automáticas (diariamente pela manhã)</label>
         <label class="check"><input type="checkbox" name="send_release_message" ${g.send_release_message === '1' ? 'checked' : ''}> Ao liberar um empréstimo, enviar a confirmação com as datas de cobrança</label>
+        <label class="check"><input type="checkbox" name="signup_messages" ${g.signup_messages !== '0' ? 'checked' : ''}> Avisos automáticos do cadastro (recebido, aprovado, recusado, correção)</label>
         <label class="check"><input type="checkbox" name="send_receipt_on_payment" ${g.send_receipt_on_payment === '1' ? 'checked' : ''}> Enviar recibo ao registrar pagamento</label></div>
     </div></div>
     <div class="card"><h2>Empréstimo diário</h2>

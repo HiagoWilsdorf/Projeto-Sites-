@@ -322,7 +322,7 @@ function createApp(opts = {}) {
     try {
       const fresh = await publicApplication(req.params.token);
       const s = await DB.accountSettings(db, a.owner_id);
-      if (s.bot_in_review && fresh.phone) {
+      if (s.signup_messages !== '0' && s.bot_in_review && fresh.phone) {
         const body = M.render(s.bot_in_review, await M.buildContext(db, { settings: s, application: fresh, baseUrl: baseUrl(req) }));
         await M.dispatch(db, { ownerId: a.owner_id, application: fresh, channel: 'whatsapp', kind: 'review', body, settings: s });
       }
@@ -1288,6 +1288,7 @@ function createApp(opts = {}) {
 
   async function notifyApplicant(req, a, template, extra, kind) {
     const s = await DB.accountSettings(db, a.owner_id);
+    if (s.signup_messages === '0') return null; // avisos do cadastro desligados
     const body = M.render(template, await M.buildContext(db, { settings: s, application: a, extra, baseUrl: baseUrl(req) }));
     return withLink(await M.dispatch(db, { ownerId: a.owner_id, application: a, channel: 'whatsapp', kind, body, settings: s }));
   }
