@@ -404,3 +404,6 @@ body { -webkit-tap-highlight-color: transparent; }
 .slot-row .slot-n { font-weight: 700; color: var(--primary); min-width: 24px; }
 .slot-row select, .slot-row input { min-width: 0; }
 @media (max-width: 560px) { .slot-row { grid-template-columns: auto 1fr auto auto; } .slot-row select { grid-column: 2 / -1; grid-row: 2; } }
+
+.score-card .score-bar { height: 8px; border-radius: 99px; background: var(--border, #e5e7eb); overflow: hidden; margin: 10px 0 6px; }
+.score-card .score-bar > div { height: 100%; background: #f5b301; border-radius: 99px; transition: width .3s; }

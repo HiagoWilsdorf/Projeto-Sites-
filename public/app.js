@@ -45,7 +45,7 @@ function situationBadge(i) {
 }
 const loanBadge = (s) => { const [t, c] = LOAN_STATUS[s] || [s, '']; return `<span class="badge ${c}">${t}</span>`; };
 const msgBadge = (s) => { const [t, c] = MSG_STATUS[s] || [s, '']; return `<span class="badge ${c}">${t}</span>`; };
-const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
+const stars = (n) => { n = Math.max(0, Math.min(5, Number(n) || 0)); return '★'.repeat(n) + '☆'.repeat(5 - n); };
 
 // Usuário logado e conta em foco (a conta central pode ver todas ou escolher uma).
 let ME = null;
@@ -641,20 +641,24 @@ async function runAutomationsUI(btn, after) {
 async function pageClients(main, query) {
   const archived = query?.get?.('arquivados') === '1';
   const q = query?.get?.('q') || '';
-  const list = await api('GET', `/clients?q=${encodeURIComponent(q)}${archived ? '&archived=1' : ''}`);
+  const starsF = query?.get?.('score') || '';
+  const list = await api('GET', `/clients?q=${encodeURIComponent(q)}${archived ? '&archived=1' : ''}${starsF ? `&stars=${encodeURIComponent(starsF)}` : ''}`);
+  const qs = (o) => { const u = new URLSearchParams(); const v = { q, score: starsF, arquivados: archived ? '1' : '', ...o }; for (const [k, x] of Object.entries(v)) if (x) u.set(k, x); const t = u.toString(); return `/clientes${t ? '?' + t : ''}`; };
   main.innerHTML = `<div class="page-head"><div><h1>Clientes</h1><div class="muted small">${list.length} cliente(s)</div></div>
     <div class="actions"><button class="btn primary" id="new-client">+ Novo cliente</button></div></div>
     <div class="toolbar"><input id="q" placeholder="Buscar por nome, telefone, CPF ou tag" value="${esc(q)}">
+      <select id="score-f" style="max-width:220px">${[['', 'Score: todos'], ['5', '★★★★★ Melhores (5)'], ['4+', '★★★★ 4 ou mais'], ['3+', '★★★ 3 ou mais'], ['2+', '★★ 2 ou mais'], ['1+', '★ 1 ou mais'], ['0', '☆ Sem estrelas']].map(([v, l]) => `<option value="${v}" ${v === starsF ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label class="check" style="margin:0"><input type="checkbox" id="arch" ${archived ? 'checked' : ''}> Arquivados</label></div>
     <div class="card">${list.length ? `<div class="table-wrap"><table><thead><tr><th>Nome</th>${showAccountCol() ? '<th>Conta</th>' : ''}<th>Telefone</th><th>Score</th><th class="right">Saldo devedor</th><th class="right">Em atraso</th></tr></thead><tbody>
       ${list.map((c) => `<tr class="click" data-id="${c.id}"><td><strong>${esc(c.name)}</strong>${c.tags ? `<div class="small muted">${esc(c.tags)}</div>` : ''}</td>${showAccountCol() ? `<td class="small">${esc(c.account_name || '')}</td>` : ''}
-      <td class="nowrap">${esc(c.phone || '—')}</td><td class="stars">${stars(c.score)}</td>
+      <td class="nowrap">${esc(c.phone || '—')}</td><td class="stars nowrap" title="${c.score_detail ? `${c.score_detail.points} pontos · ${c.score_detail.on_time} em dia · ${c.score_detail.late + c.score_detail.overdue} atrasadas` : ''}">${stars(c.score)}</td>
       <td class="num right">${brl(c.balance_cents)}</td>
       <td class="num right">${c.overdue_cents ? `<span class="badge danger">${brl(c.overdue_cents)} · ${c.max_days_late}d</span>` : '<span class="muted">—</span>'}</td></tr>`).join('')}
     </tbody></table></div>` : '<div class="empty">Nenhum cliente encontrado</div>'}</div>`;
   let timer;
-  $('#q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => go(`/clientes?q=${encodeURIComponent(e.target.value)}${archived ? '&arquivados=1' : ''}`), 350); };
-  $('#arch').onchange = (e) => go(`/clientes${e.target.checked ? '?arquivados=1' : ''}`);
+  $('#q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => go(qs({ q: e.target.value })), 350); };
+  $('#arch').onchange = (e) => go(qs({ arquivados: e.target.checked ? '1' : '' }));
+  $('#score-f').onchange = (e) => go(qs({ score: e.target.value }));
   for (const tr of $$('tr[data-id]', main)) tr.onclick = () => go(`/clientes/${tr.dataset.id}`);
   $('#new-client').onclick = () => go('/emprestimos/novo');
   setTimeout(() => { const el = $('#q'); if (q && el) { el.focus(); el.setSelectionRange(q.length, q.length); } });
@@ -666,13 +670,13 @@ function accountSelect(name, selected) {
 }
 
 function clientDialog(c, onSaved) {
-  c = c || { score: 3, whatsapp_opt_in: 1 };
+  c = c || { score: 0, whatsapp_opt_in: 1 };
   modal(c.id ? 'Editar cliente' : 'Novo cliente', `<form class="form-grid">
     <div class="field full"><label>Nome completo *</label><input name="name" value="${esc(c.name)}" required></div>
     <div class="field"><label>WhatsApp / Telefone</label><input name="phone" inputmode="tel" placeholder="(11) 99999-9999" value="${esc(c.phone)}"></div>
     <div class="field"><label>CPF / Documento</label><input name="document" value="${esc(c.document)}"></div>
     <div class="field"><label>E-mail</label><input type="email" name="email" value="${esc(c.email)}"></div>
-    <div class="field"><label>Score (confiança)</label><select name="score">${[5, 4, 3, 2, 1].map((n) => `<option value="${n}" ${n == c.score ? 'selected' : ''}>${stars(n)}</option>`).join('')}</select></div>
+    <div class="field"><label>Score</label><div class="stars" style="padding:8px 0">${stars(c.score || 0)} <span class="small muted">automático, pelos pagamentos em dia</span></div></div>
     <div class="field"><label>Data de nascimento</label><input type="date" name="birth_date" value="${esc(c.birth_date)}"></div>
     <div class="field"><label>Profissão</label><input name="occupation" value="${esc(c.occupation)}"></div>
     ${accountSelect('owner_id', c.owner_id)}
@@ -695,6 +699,17 @@ function clientDialog(c, onSaved) {
   });
 }
 
+function scoreCard(d) {
+  if (!d) return '';
+  const nextLabel = d.next_star_at == null ? 'Nível máximo — um dos melhores pagadores' : `Faltam ${d.to_next} pagamento(s) em dia para ${stars(d.stars + 1).replace(/☆/g, '')}`;
+  return `<div class="card score-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <div><div class="small muted">Score do cliente</div><div class="stars" style="font-size:1.6rem;line-height:1.2">${stars(d.stars)}</div></div>
+      <div class="small muted" style="text-align:right">${d.points} ponto(s)<br>${d.on_time} parcela(s) em dia · ${d.late + d.overdue} atrasada(s)</div></div>
+    <div class="score-bar"><div style="width:${d.progress}%"></div></div>
+    <div class="small muted">${nextLabel}${d.overdue ? ` · <span style="color:var(--danger)">${d.overdue} parcela(s) vencida(s) tirando pontos</span>` : ''}</div>
+    <div class="small muted" style="margin-top:4px">Começa em 0. Parcela paga em dia: +1 ponto · paga atrasada ou vencida: −3. ★ 5 · ★★ 15 · ★★★ 30 · ★★★★ 60 · ★★★★★ 100 pontos.</div></div>`;
+}
+
 async function pageClient(main, id) {
   const c = await api('GET', `/clients/${id}`);
   const balance = c.loans.reduce((s, l) => s + (l.status === 'active' ? l.balance_cents : 0), 0);
@@ -707,6 +722,7 @@ async function pageClient(main, id) {
       <button class="btn" id="send-msg">Enviar mensagem</button>
       <button class="btn" id="edit">Editar</button>
       <a class="btn primary" href="#/emprestimos/novo?cliente=${c.id}">+ Empréstimo</a></div></div>
+    ${scoreCard(c.score_detail)}
     <div class="kpis">
       <div class="kpi primary"><div class="label">Saldo devedor</div><div class="value">${brl(balance)}</div></div>
       <div class="kpi danger"><div class="label">Em atraso</div><div class="value">${brl(overdue)}</div></div>

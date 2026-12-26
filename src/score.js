@@ -1,0 +1,43 @@
+'use strict';
+/**
+ * Score automático do cliente (0 a 5 estrelas), calculado pelo histórico de parcelas.
+ * - Cliente novo começa com 0 estrelas.
+ * - Cada parcela paga até o dia do vencimento: +1 ponto.
+ * - Cada parcela paga atrasada ou vencida em aberto: −3 pontos (mínimo 0).
+ * - Estrelas por pontos: 1★ = 5, 2★ = 15, 3★ = 30, 4★ = 60, 5★ = 100.
+ *   (um plano de 24 diárias pago em dia ≈ 2★; quem renova e continua em dia chega a 5★)
+ */
+const THRESHOLDS = [5, 15, 30, 60, 100];
+const LATE_PENALTY = 3;
+
+function scoreFrom({ on_time = 0, late = 0, overdue = 0 }) {
+  const points = Math.max(0, on_time - LATE_PENALTY * (late + overdue));
+  const stars = THRESHOLDS.filter((t) => points >= t).length;
+  const next = THRESHOLDS[stars] ?? null;
+  const prev = stars ? THRESHOLDS[stars - 1] : 0;
+  return {
+    stars, points, on_time, late, overdue,
+    next_star_at: next,
+    to_next: next == null ? 0 : next - points,
+    progress: next == null ? 100 : Math.round(((points - prev) / (next - prev)) * 100),
+  };
+}
+
+/** Score de vários clientes de uma vez. Retorna Map(client_id → score). */
+async function scores(db, clientIds, today) {
+  const out = new Map();
+  const ids = [...new Set(clientIds.map(Number).filter(Boolean))];
+  for (const id of ids) out.set(id, scoreFrom({}));
+  if (!ids.length) return out;
+  const rows = await db.query(`SELECT l.client_id,
+      COUNT(*) FILTER (WHERE i.status='paid' AND i.paid_at IS NOT NULL AND i.paid_at <= i.due_date)::int AS on_time,
+      COUNT(*) FILTER (WHERE i.status='paid' AND i.paid_at IS NOT NULL AND i.paid_at > i.due_date)::int AS late,
+      COUNT(*) FILTER (WHERE i.status='open' AND i.due_date < $2)::int AS overdue
+    FROM installments i JOIN loans l ON l.id=i.loan_id
+    WHERE l.client_id = ANY($1::int[]) AND l.status <> 'canceled'
+    GROUP BY l.client_id`, [ids, today]);
+  for (const r of rows) out.set(Number(r.client_id), scoreFrom(r));
+  return out;
+}
+
+module.exports = { THRESHOLDS, LATE_PENALTY, scoreFrom, scores };

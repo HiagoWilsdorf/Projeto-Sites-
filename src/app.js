@@ -4,6 +4,7 @@ const DB = require('./db');
 const F = require('./finance');
 const M = require('./messaging');
 const auth = require('./auth');
+const SCORE = require('./score');
 const IP = require('./infinitepay');
 const { runAutomations, dailySlots, buildDigest, digestTemplate, dailyPosition } = require('./scheduler');
 const { createStorage, LIMITS } = require('./storage');
@@ -594,7 +595,7 @@ function createApp(opts = {}) {
     return {
       name, phone: str(b.phone, 30), document: str(b.document, 30), email: str(b.email, 120), address: str(b.address, 300),
       birth_date: isDate(b.birth_date) ? b.birth_date : null, occupation: str(b.occupation, 120), income_cents: Math.max(0, int(b.income_cents)),
-      notes: str(b.notes, 4000), tags: str(b.tags, 300), score: Math.min(5, Math.max(1, int(b.score, 3))),
+      notes: str(b.notes, 4000), tags: str(b.tags, 300), score: 0,
       whatsapp_opt_in: !(b.whatsapp_opt_in === false || b.whatsapp_opt_in === 0 || b.whatsapp_opt_in === 'false'),
     };
   }
@@ -611,8 +612,10 @@ function createApp(opts = {}) {
     const q = `%${str(req.query.q, 100)}%`;
     p.push(req.query.archived === '1', q);
     const rows = await db.query(`SELECT * FROM clients WHERE ${w} AND archived=$${p.length - 1}
-      AND (name ILIKE $${p.length} OR phone ILIKE $${p.length} OR document ILIKE $${p.length} OR tags ILIKE $${p.length}) ORDER BY name`, p);
-    const open = await openInstallments(await today(), scope(req));
+      AND (name ILIKE $${p.length} OR phone ILIKE $${p.length} OR document ILIKE $${p.length} OR tags ILIKE $${p.length}) ORDER BY lower(name), id`, p);
+    const ref = await today();
+    const sc = await SCORE.scores(db, rows.map((c) => c.id), ref);
+    const open = await openInstallments(ref, scope(req));
     const by = new Map();
     for (const i of open) {
       const c = by.get(i.client_id) || { balance: 0, overdue: 0, max_late: 0 };
@@ -621,9 +624,15 @@ function createApp(opts = {}) {
       by.set(i.client_id, c);
     }
     const names = await accountNames();
+    const stars = req.query.stars != null && req.query.stars !== '' ? String(req.query.stars) : null; // '5', '4+', '0'…
     res.json(rows.map((c) => {
       const s = by.get(c.id) || { balance: 0, overdue: 0, max_late: 0 };
-      return { ...c, account_name: names[c.owner_id], balance_cents: s.balance, overdue_cents: s.overdue, max_days_late: s.max_late };
+      const score = sc.get(c.id);
+      return { ...c, score: score.stars, score_detail: score, account_name: names[c.owner_id], balance_cents: s.balance, overdue_cents: s.overdue, max_days_late: s.max_late };
+    }).filter((c) => {
+      if (stars == null) return true;
+      const n = parseInt(stars, 10);
+      return stars.endsWith('+') ? c.score >= n : c.score === n;
     }));
   });
 
@@ -643,7 +652,8 @@ function createApp(opts = {}) {
     const files = c.application_id ? await db.query('SELECT id, label, content_type, size, status, created_at FROM application_files WHERE application_id=$1 ORDER BY id', [c.application_id]) : [];
     await db.query("UPDATE messages SET status='read' WHERE client_id=$1 AND direction='in' AND status='received'", [c.id]);
     const s = await DB.accountSettings(db, c.owner_id);
-    res.json({ ...c, account_name: (await accountNames())[c.owner_id], wa_link: c.phone ? M.waLink(c.phone, '', s.default_country_code) : null, loans, messages, payments, files });
+    const score = (await SCORE.scores(db, [c.id], ref)).get(c.id);
+    res.json({ ...c, score: score.stars, score_detail: score, account_name: (await accountNames())[c.owner_id], wa_link: c.phone ? M.waLink(c.phone, '', s.default_country_code) : null, loans, messages, payments, files });
   });
 
   api.put('/clients/:id', async (req, res) => {
@@ -1418,7 +1428,10 @@ function createApp(opts = {}) {
     switch (req.params.type) {
       case 'clientes.csv': {
         const pc = [];
-        out = csv(await db.query(`SELECT * FROM clients WHERE ${where(req, 'owner_id', pc)} ORDER BY name`, pc), [acc,
+        const cl = await db.query(`SELECT * FROM clients WHERE ${where(req, 'owner_id', pc)} ORDER BY lower(name)`, pc);
+        const scx = await SCORE.scores(db, cl.map((r) => r.id), await today());
+        for (const r of cl) r.score = scx.get(r.id).stars;
+        out = csv(cl, [acc,
           ['ID', (r) => r.id], ['Nome', (r) => r.name], ['Telefone', (r) => r.phone], ['CPF', (r) => r.document], ['Nascimento', (r) => F.formatDateBR(r.birth_date)],
           ['E-mail', (r) => r.email], ['Endereço', (r) => r.address], ['Profissão', (r) => r.occupation], ['Renda', (r) => money(r.income_cents)], ['Score', (r) => r.score], ['Observações', (r) => r.notes]]);
         break;

@@ -129,3 +129,16 @@ test('plano R$ 500 em 24x a 35%: 24 parcelas iguais de R$ 28,13', () => {
   assert.strictEqual(s.reduce((a, r) => a + r.amount_cents, 0), 67512);
   assert.strictEqual(s[1].due_date, '2026-12-28', 'todos os dias, inclusive domingo');
 });
+
+test('score: começa em 0 e sobe com pagamentos em dia; atraso tira pontos', () => {
+  const S = require('../src/score');
+  assert.strictEqual(S.scoreFrom({}).stars, 0);
+  assert.strictEqual(S.scoreFrom({ on_time: 4 }).stars, 0);
+  assert.strictEqual(S.scoreFrom({ on_time: 5 }).stars, 1);
+  assert.strictEqual(S.scoreFrom({ on_time: 24 }).stars, 2);
+  assert.strictEqual(S.scoreFrom({ on_time: 24, late: 4 }).stars, 1);
+  assert.strictEqual(S.scoreFrom({ on_time: 100 }).stars, 5);
+  assert.strictEqual(S.scoreFrom({ on_time: 100 }).to_next, 0);
+  assert.strictEqual(S.scoreFrom({ on_time: 10 }).to_next, 5);
+  assert.strictEqual(S.scoreFrom({ on_time: 2, overdue: 5 }).points, 0);
+});
