@@ -1182,6 +1182,72 @@ function createApp(opts = {}) {
     res.json({ ok: true });
   });
 
+  // ---------- Pendências: falhas e dados a conferir ----------
+  function cpfValid(doc) {
+    const d = String(doc || '').replace(/\D/g, '');
+    if (d.length !== 11 || /^(\d)\1+$/.test(d)) return false;
+    for (const n of [9, 10]) {
+      let s = 0;
+      for (let i = 0; i < n; i++) s += Number(d[i]) * (n + 1 - i);
+      if (((s * 10) % 11) % 10 !== Number(d[n])) return false;
+    }
+    return true;
+  }
+  function phoneProblem(phone) {
+    let d = String(phone || '').replace(/\D/g, '');
+    if (!d) return { level: 'error', text: 'Cliente sem telefone: não recebe cobrança no WhatsApp.' };
+    if (d.length >= 12 && d.startsWith('55')) d = d.slice(2);
+    if (d.length !== 10 && d.length !== 11) return { level: 'error', text: `Telefone com ${d.length} dígitos (${phone}). O certo é DDD + 9 dígitos.` };
+    if (d.length === 10 && /[6-9]/.test(d[2])) return { level: 'warning', text: `Celular com 8 dígitos (${phone}). Talvez falte o 9 na frente.` };
+    return null;
+  }
+  const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Sem resposta do provedor')), ms))]);
+
+  api.get('/alerts', async (req, res) => {
+    const items = [];
+    const names = await accountNames();
+    const add = (o) => items.push({ ...o, account_name: o.owner_id ? names[o.owner_id] : undefined });
+    const p = [];
+    const clients = await db.query(`SELECT id, owner_id, name, phone, document, notes, whatsapp_opt_in FROM clients
+      WHERE NOT archived AND ${where(req, 'owner_id', p)} ORDER BY name`, p);
+    const p2 = [];
+    const failed = await db.query(`SELECT DISTINCT ON (m.client_id) m.client_id, m.error, m.created_at, m.phone
+      FROM messages m WHERE m.status='failed' AND m.direction='out' AND m.client_id IS NOT NULL
+        AND m.created_at > now() - interval '7 days' AND ${where(req, 'm.owner_id', p2)}
+      ORDER BY m.client_id, m.created_at DESC`, p2);
+    const failedBy = Object.fromEntries(failed.map((f) => [f.client_id, f]));
+    for (const c of clients) {
+      const base = { owner_id: c.owner_id, client_id: c.id, client_name: c.name, link: `#/clientes/${c.id}` };
+      const f = failedBy[c.id];
+      if (f) add({ ...base, level: 'error', category: 'whatsapp', title: 'Mensagem não enviada', detail: `${f.error || 'Falha no envio'} — tentativa em ${new Date(f.created_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}` });
+      const ph = c.whatsapp_opt_in ? phoneProblem(c.phone) : null;
+      if (ph) add({ ...base, level: f ? 'error' : ph.level, category: 'telefone', title: 'Telefone a corrigir', detail: ph.text });
+      if (!c.document) add({ ...base, level: 'warning', category: 'documento', title: 'Sem CPF', detail: 'O cadastro está sem documento.' });
+      else if (!cpfValid(c.document)) add({ ...base, level: 'warning', category: 'documento', title: 'CPF inválido', detail: `O número ${c.document} não passa na verificação do CPF.` });
+      const conf = String(c.notes || '').split('\n').filter((l) => /conferir/i.test(l));
+      for (const l of conf) add({ ...base, level: 'warning', category: 'conferir', title: 'Dado a conferir', detail: l.trim() });
+    }
+    if (isAdmin(req)) {
+      const b = await backup.lastStatus(db);
+      if (!b || !b.ok || Date.now() - new Date(b.at).getTime() > 36 * 3600000) {
+        add({ level: 'error', category: 'backup', title: !b ? 'Nenhum backup feito ainda' : !b.ok ? 'O último backup falhou' : 'O backup diário está atrasado', detail: b?.error || 'Os dados precisam de cópia de segurança diária.', link: '#/config' });
+      }
+    }
+    const accs = scope(req) ? [scope(req)] : (await db.query('SELECT id FROM users WHERE active ORDER BY id')).map((u) => u.id);
+    const counts = await db.query(`SELECT owner_id, COUNT(*)::int AS n FROM clients WHERE NOT archived GROUP BY owner_id`);
+    const hasClients = new Set(counts.filter((r) => r.n > 0).map((r) => r.owner_id));
+    await Promise.all(accs.filter((id) => hasClients.has(id)).map(async (id) => {
+      const s = await DB.accountSettings(db, id);
+      let st;
+      try { st = await withTimeout(M.connectionStatus(s), 6000); } catch (e) { st = { provider: s.wa_provider, connected: false, automatic: true, error: e.message }; }
+      if (st.provider !== 'manual' && !st.connected) add({ owner_id: id, level: 'error', category: 'whatsapp', title: 'WhatsApp desconectado', detail: `${st.error || st.detail || 'Sem conexão'}. As cobranças automáticas vão falhar até reconectar.`, link: '#/config' });
+      if (!s.infinitepay_handle) add({ owner_id: id, level: 'warning', category: 'pagamento', title: 'Link de pagamento desativado', detail: 'A InfiniteTag não está configurada: as cobranças saem sem link da InfinitePay.', link: '#/config' });
+    }));
+    const order = { error: 0, warning: 1 };
+    items.sort((a, b) => order[a.level] - order[b.level] || String(a.category).localeCompare(b.category) || String(a.client_name || '').localeCompare(b.client_name || ''));
+    res.json({ items, errors: items.filter((i) => i.level === 'error').length, warnings: items.filter((i) => i.level === 'warning').length });
+  });
+
   // ---------- Modelos, regras e documentos exigidos (edição só pela central) ----------
   api.get('/templates', async (req, res) => res.json(await db.query('SELECT * FROM templates ORDER BY id')));
   api.post('/templates', async (req, res) => {

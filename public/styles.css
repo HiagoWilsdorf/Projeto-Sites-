@@ -420,3 +420,8 @@ body { -webkit-tap-highlight-color: transparent; }
 .zone-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: color-mix(in srgb, var(--zc) 14%, transparent); color: var(--zc); white-space: nowrap; }
 .zone-badge.z-preto { background: #111827; color: #fff; }
 .zone-badge.z-preto .zone-dot { background: #fff; }
+
+/* Pendências */
+.alert-strip { text-decoration: none; color: inherit; }
+.alert-item { text-decoration: none; color: inherit; }
+.alert-item strong { margin-left: 4px; }

@@ -122,6 +122,7 @@ function openWa(link) {
 // ---------- Layout / Rotas ----------
 const NAV_ALL = [
   ['dashboard', '📊', 'Painel'],
+  ['pendencias', '⚠️', 'Pendências'],
   ['cadastros', '📝', 'Cadastros'],
   ['cobrancas', '🔔', 'Cobranças'],
   ['clientes', '👥', 'Clientes'],
@@ -134,8 +135,10 @@ const NAV_ALL = [
 ];
 const navItems = () => NAV_ALL.filter((n) => !n[3] || isAdmin());
 const MOBILE_NAV = ['dashboard', 'cadastros', 'cobrancas', 'clientes', 'mais'];
-const MORE_KEYS = ['emprestimos', 'mensagens', 'afiliados', 'automacoes', 'relatorios', 'config', 'mais'];
-let badges = { cadastros: 0, cobrancas: 0, mensagens: 0 };
+const MORE_KEYS = ['pendencias', 'emprestimos', 'mensagens', 'afiliados', 'automacoes', 'relatorios', 'config', 'mais'];
+let badges = { cadastros: 0, cobrancas: 0, mensagens: 0, pendencias: 0 };
+let ALERTS = null;
+let alertsAt = 0;
 
 // Ícones em traço (iguais em qualquer aparelho, ao contrário de emojis).
 const ICON_PATHS = {
@@ -149,6 +152,7 @@ const ICON_PATHS = {
   automacoes: '<path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>',
   relatorios: '<path d="M3 3v18h18"/><path d="M8 17v-5M13 17V8M18 17v-9"/>',
   config: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  pendencias: '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
   mais: '<path d="M3 12h18M3 6h18M3 18h18"/>',
   sair: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>',
 };
@@ -191,14 +195,62 @@ function setBadges() {
 async function refreshBadges() {
   try {
     const d = await api('GET', '/dashboard');
-    badges = { cadastros: d.totals.applications_review, cobrancas: d.totals.due_today_clients, mensagens: d.totals.pending_manual + d.totals.unread_inbound };
+    badges = { ...badges, cadastros: d.totals.applications_review, cobrancas: d.totals.due_today_clients, mensagens: d.totals.pending_manual + d.totals.unread_inbound };
     setBadges();
   } catch { /* ignore */ }
+  refreshAlerts();
+}
+
+async function refreshAlerts(force) {
+  if (!force && ALERTS && Date.now() - alertsAt < 180000) return ALERTS;
+  try {
+    ALERTS = await api('GET', '/alerts');
+    alertsAt = Date.now();
+    badges.pendencias = ALERTS.errors + ALERTS.warnings;
+    setBadges();
+    renderAlertStrip();
+  } catch { /* ignore */ }
+  return ALERTS;
+}
+
+function alertStripHTML() {
+  if (!ALERTS || !ALERTS.items.length) return '';
+  const e = ALERTS.errors, w = ALERTS.warnings;
+  const parts = [e ? `${e} erro(s)` : '', w ? `${w} aviso(s)` : ''].filter(Boolean).join(' e ');
+  return `<a class="card wa-banner ${e ? 'danger' : 'warn'} alert-strip" href="#/pendencias"><div><strong>⚠️ ${parts} pendente(s).</strong> <span class="small">Toque para ver e corrigir.</span></div><span class="btn sm">Ver pendências</span></a>`;
+}
+
+function renderAlertStrip() {
+  const main = $('#main');
+  if (!main) return;
+  const old = $('.alert-strip', main);
+  if (location.hash.startsWith('#/pendencias')) { old?.remove(); return; }
+  const html = alertStripHTML();
+  if (old) old.outerHTML = html || '';
+  else if (html) main.insertAdjacentHTML('afterbegin', html);
+}
+
+const ALERT_CAT = { whatsapp: 'WhatsApp', telefone: 'Telefone', documento: 'CPF', conferir: 'A conferir', backup: 'Backup', pagamento: 'Pagamento' };
+async function pageAlerts(main) {
+  const a = await refreshAlerts(true);
+  if (!a) throw new Error('Não foi possível carregar as pendências');
+  const row = (i) => `<a class="list-item alert-item ${i.level}" href="${i.link || '#/pendencias'}">
+      <div><div><span class="badge ${i.level === 'error' ? 'danger' : 'warn'}">${i.level === 'error' ? 'Erro' : 'Aviso'}</span> <span class="badge info">${ALERT_CAT[i.category] || esc(i.category)}</span>
+        <strong>${esc(i.title)}</strong>${i.client_name ? ` — ${esc(i.client_name)}` : ''}${i.account_name && isAdmin() && !getScope() ? ` <span class="muted small">(${esc(i.account_name)})</span>` : ''}</div>
+      <div class="small muted">${esc(i.detail)}</div></div><span class="muted">›</span></a>`;
+  const errs = a.items.filter((i) => i.level === 'error'), warns = a.items.filter((i) => i.level === 'warning');
+  main.innerHTML = `<div class="page-head"><div><h1>Pendências</h1><div class="muted small">Falhas e dados que precisam ser corrigidos. A lista se atualiza sozinha quando o problema é resolvido.</div></div>
+      <div class="actions"><button class="btn" id="alerts-reload">Atualizar</button></div></div>
+    ${!a.items.length ? '<div class="card empty">✅ Nenhuma pendência. Está tudo certo.</div>' : ''}
+    ${errs.length ? `<div class="card"><h2>Erros (${errs.length})</h2><p class="small muted">Impedem cobrança, mensagem ou backup. Corrija primeiro.</p><div class="menu-list">${errs.map(row).join('')}</div></div>` : ''}
+    ${warns.length ? `<div class="card"><h2>Avisos (${warns.length})</h2><p class="small muted">Dados a conferir. Para tirar um aviso "A conferir", corrija o dado e apague a linha com "conferir" das observações do cliente.</p><div class="menu-list">${warns.map(row).join('')}</div></div>` : ''}`;
+  $('#alerts-reload').onclick = () => router();
 }
 
 const routes = [
   [/^\/?$/, () => go('/dashboard')],
   [/^\/dashboard$/, pageDashboard],
+  [/^\/pendencias$/, pageAlerts],
   [/^\/cobrancas$/, pageCollections],
   [/^\/cadastros$/, pageApplications],
   [/^\/cadastros\/(\d+)$/, pageApplication],
@@ -233,6 +285,7 @@ async function router() {
     if (m) {
       main.innerHTML = '<div class="empty">Carregando…</div>';
       try { await fn(main, ...m.slice(1), query); } catch (e) { main.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+      if (main.isConnected) renderAlertStrip();
       window.scrollTo(0, 0);
       return;
     }
