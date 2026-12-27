@@ -1198,7 +1198,6 @@ function createApp(opts = {}) {
     if (!d) return { level: 'error', text: 'Cliente sem telefone: não recebe cobrança no WhatsApp.' };
     if (d.length >= 12 && d.startsWith('55')) d = d.slice(2);
     if (d.length !== 10 && d.length !== 11) return { level: 'error', text: `Telefone com ${d.length} dígitos (${phone}). O certo é DDD + 9 dígitos.` };
-    if (d.length === 10 && /[6-9]/.test(d[2])) return { level: 'warning', text: `Celular com 8 dígitos (${phone}). Talvez falte o 9 na frente.` };
     return null;
   }
   const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Sem resposta do provedor')), ms))]);
@@ -1221,7 +1220,8 @@ function createApp(opts = {}) {
       const f = failedBy[c.id];
       if (f) add({ ...base, level: 'error', category: 'whatsapp', title: 'Mensagem não enviada', detail: `${f.error || 'Falha no envio'} — tentativa em ${new Date(f.created_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}` });
       const ph = c.whatsapp_opt_in ? phoneProblem(c.phone) : null;
-      if (ph) add({ ...base, level: f ? 'error' : ph.level, category: 'telefone', title: 'Telefone a corrigir', detail: ph.text });
+      if (ph) add({ ...base, level: ph.level, category: 'telefone', title: 'Telefone a corrigir', detail: ph.text });
+      else if (f && String(c.phone || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '').length === 10) add({ ...base, level: 'error', category: 'telefone', title: 'Telefone a corrigir', detail: `A mensagem falhou e o celular tem só 8 dígitos (${c.phone}). Tente acrescentar o 9 na frente.` });
       if (!c.document) add({ ...base, level: 'warning', category: 'documento', title: 'Sem CPF', detail: 'O cadastro está sem documento.' });
       else if (!cpfValid(c.document)) add({ ...base, level: 'warning', category: 'documento', title: 'CPF inválido', detail: `O número ${c.document} não passa na verificação do CPF.` });
       const conf = String(c.notes || '').split('\n').filter((l) => /conferir/i.test(l));
@@ -1240,7 +1240,13 @@ function createApp(opts = {}) {
       const s = await DB.accountSettings(db, id);
       let st;
       try { st = await withTimeout(M.connectionStatus(s), 6000); } catch (e) { st = { provider: s.wa_provider, connected: false, automatic: true, error: e.message }; }
-      if (st.provider !== 'manual' && !st.connected) add({ owner_id: id, level: 'error', category: 'whatsapp', title: 'WhatsApp desconectado', detail: `${st.error || st.detail || 'Sem conexão'}. As cobranças automáticas vão falhar até reconectar.`, link: '#/config' });
+      if (st.provider !== 'manual' && !st.connected) {
+        const raw = String(st.error || st.detail || 'Sem conexão');
+        const detail = /NEED_SIGN_ZAPI/.test(raw)
+          ? 'A Z-API pede a assinatura da conta (plano ativo) antes de enviar. Entre no painel da Z-API e conclua a assinatura. Enquanto isso, nenhuma cobrança sai pelo WhatsApp.'
+          : `${raw.slice(0, 200)}. As cobranças automáticas vão falhar até reconectar.`;
+        add({ owner_id: id, level: 'error', category: 'whatsapp', title: /NEED_SIGN_ZAPI/.test(raw) ? 'Z-API sem assinatura' : 'WhatsApp desconectado', detail, link: '#/config' });
+      }
       if (!s.infinitepay_handle) add({ owner_id: id, level: 'warning', category: 'pagamento', title: 'Link de pagamento desativado', detail: 'A InfiniteTag não está configurada: as cobranças saem sem link da InfinitePay.', link: '#/config' });
     }));
     const order = { error: 0, warning: 1 };
