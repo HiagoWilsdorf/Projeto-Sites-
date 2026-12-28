@@ -750,19 +750,33 @@ function zoneBadge(c, withLabel) {
 // ---------- Clientes ----------
 async function pageClients(main, query) {
   const archived = query?.get?.('arquivados') === '1';
-  const q = query?.get?.('q') || '';
+  let q = query?.get?.('q') || '';
   const starsF = query?.get?.('score') || '';
-  const zoneF = ZONE_INFO[query?.get?.('zona')] ? query.get('zona') : '';
-  const all = await api('GET', `/clients?q=${encodeURIComponent(q)}${archived ? '&archived=1' : ''}${starsF ? `&stars=${encodeURIComponent(starsF)}` : ''}`);
-  const count = Object.fromEntries(Object.keys(ZONE_INFO).map((z) => [z, all.filter((c) => c.zone === z).length]));
-  const list = zoneF ? all.filter((c) => c.zone === zoneF) : all;
+  let zoneF = ZONE_INFO[query?.get?.('zona')] ? query.get('zona') : '';
+  // Carrega a lista uma vez; a busca filtra aqui mesmo, sem recarregar a página a cada letra.
+  const base = await api('GET', `/clients?${archived ? 'archived=1&' : ''}${starsF ? `stars=${encodeURIComponent(starsF)}` : ''}`);
+  const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const onlyDigits = (t) => String(t || '').replace(/\D/g, '');
+  const index = new Map(base.map((c) => [c.id, { text: norm(`${c.name} ${c.tags || ''} ${c.email || ''}`), nums: onlyDigits(`${c.phone || ''} ${c.document || ''}`) }]));
+  const matches = (c) => {
+    const words = norm(q).split(/\s+/).filter(Boolean);
+    const ix = index.get(c.id);
+    return words.every((w) => ix.text.includes(w) || (/^[\d.\-()/]+$/.test(w) && onlyDigits(w).length >= 3 && ix.nums.includes(onlyDigits(w))));
+  };
   const qs = (o) => { const u = new URLSearchParams(); const v = { q, score: starsF, zona: zoneF, arquivados: archived ? '1' : '', ...o }; for (const [k, x] of Object.entries(v)) if (x) u.set(k, x); const t = u.toString(); return `/clientes${t ? '?' + t : ''}`; };
-  main.innerHTML = `<div class="page-head"><div><h1>Clientes</h1><div class="muted small">${list.length} cliente(s)</div></div>
+  main.innerHTML = `<div class="page-head"><div><h1>Clientes</h1><div class="muted small" id="cl-count"></div></div>
     <div class="actions"><button class="btn primary" id="new-client">+ Novo cliente</button></div></div>
-    <div class="toolbar"><input id="q" placeholder="Buscar por nome, telefone, CPF ou tag" value="${esc(q)}">
+    <div class="toolbar"><input id="q" placeholder="Buscar por nome, telefone, CPF ou tag" value="${esc(q)}" autocomplete="off">
       <select id="score-f" style="max-width:220px">${[['', 'Score: todos'], ['5', '★★★★★ Melhores (5)'], ['4+', '★★★★ 4 ou mais'], ['3+', '★★★ 3 ou mais'], ['2+', '★★ 2 ou mais'], ['1+', '★ 1 ou mais'], ['0', '☆ Sem estrelas']].map(([v, l]) => `<option value="${v}" ${v === starsF ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label class="check" style="margin:0"><input type="checkbox" id="arch" ${archived ? 'checked' : ''}> Arquivados</label></div>
-    <div class="zone-tabs"><button class="zone-tab ${zoneF ? '' : 'active'}" data-zone="">Todas <b>${all.length}</b></button>
+    <div id="cl-results"></div>`;
+  const results = $('#cl-results', main);
+  const render = () => {
+    const all = base.filter(matches);
+    const count = Object.fromEntries(Object.keys(ZONE_INFO).map((z) => [z, all.filter((c) => c.zone === z).length]));
+    const list = zoneF ? all.filter((c) => c.zone === zoneF) : all;
+    $('#cl-count', main).textContent = `${list.length} cliente(s)`;
+    results.innerHTML = `<div class="zone-tabs"><button class="zone-tab ${zoneF ? '' : 'active'}" data-zone="">Todas <b>${all.length}</b></button>
       ${Object.entries(ZONE_INFO).map(([z, i]) => `<button class="zone-tab z-${z} ${zoneF === z ? 'active' : ''}" data-zone="${z}" title="${esc(zoneRange(z))}"><span class="zone-dot"></span>${i.label} <b>${count[z]}</b></button>`).join('')}</div>
     ${list.length ? Object.keys(ZONE_INFO).filter((z) => list.some((c) => c.zone === z)).map((z) => `<div class="card zone-card z-${z}"><div class="zone-head"><span class="zone-dot"></span><strong>Zona ${ZONE_INFO[z].label}</strong><span class="muted small">${esc(zoneRange(z))} · ${list.filter((c) => c.zone === z).length} cliente(s)</span></div>
       <div class="table-wrap"><table><thead><tr><th>Nome</th>${showAccountCol() ? '<th>Conta</th>' : ''}<th>Telefone</th><th>Score</th><th class="right">Parcelas atrasadas</th><th class="right">Saldo devedor</th><th class="right">Em atraso</th></tr></thead><tbody>
@@ -772,12 +786,15 @@ async function pageClients(main, query) {
       <td class="num right">${brl(c.balance_cents)}</td>
       <td class="num right">${c.overdue_cents ? `<span class="badge danger">${brl(c.overdue_cents)} · ${c.max_days_late}d</span>` : '<span class="muted">—</span>'}</td></tr>`).join('')}
     </tbody></table></div></div>`).join('') : '<div class="card"><div class="empty">Nenhum cliente encontrado</div></div>'}`;
-  for (const b of $$('.zone-tab', main)) b.onclick = () => go(qs({ zona: b.dataset.zone }));
-  let timer;
-  $('#q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => go(qs({ q: e.target.value })), 350); };
+    for (const b of $$('.zone-tab', results)) b.onclick = () => { zoneF = b.dataset.zone; keepUrl(); render(); };
+    for (const tr of $$('tr[data-id]', results)) tr.onclick = () => go(`/clientes/${tr.dataset.id}`);
+  };
+  // Atualiza o endereço (o "voltar" lembra a busca) sem recarregar a página.
+  const keepUrl = () => history.replaceState(null, '', '#' + qs({}));
+  render();
+  $('#q').oninput = (e) => { q = e.target.value; render(); keepUrl(); };
   $('#arch').onchange = (e) => go(qs({ arquivados: e.target.checked ? '1' : '' }));
   $('#score-f').onchange = (e) => go(qs({ score: e.target.value }));
-  for (const tr of $$('tr[data-id]', main)) tr.onclick = () => go(`/clientes/${tr.dataset.id}`);
   $('#new-client').onclick = () => go('/emprestimos/novo');
   setTimeout(() => { const el = $('#q'); if (q && el) { el.focus(); el.setSelectionRange(q.length, q.length); } });
 }
