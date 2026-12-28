@@ -669,6 +669,50 @@ function payDayDialog(g, onDone) {
   });
 }
 
+/** Perfil do cliente: registrar um valor pago (qualquer quantia) ou quitar o saldo inteiro. */
+function clientPayDialog(c, { balance, overdue, payoff }, onDone) {
+  modal(payoff ? `Quitar — ${c.name}` : `Registrar pagamento — ${c.name}`, `<form>
+    <div class="card" style="background:var(--surface-2);box-shadow:none;margin-bottom:14px">
+      ${overdue ? `<div class="summary-row"><span>Em atraso</span><strong class="num">${brl(overdue)}</strong></div>` : ''}
+      <div class="summary-row"><span>Saldo devedor total</span><strong class="num">${brl(balance)}</strong></div>
+    </div>
+    <div class="form-grid">
+      <div class="field"><label>${payoff ? 'Valor da quitação (R$)' : 'Valor que o cliente pagou (R$)'}</label>
+        <input name="amount" inputmode="decimal" value="${payoff ? centsToInput(balance) : ''}" ${payoff ? 'readonly' : 'autofocus'} required></div>
+      <div class="field"><label>Data do pagamento</label><input type="date" name="paid_at" value="${todayISO()}" required></div>
+      <div class="field"><label>Forma</label><select name="method"><option value="pix">PIX</option><option value="dinheiro">Dinheiro</option><option value="transferencia">Transferência</option><option value="outro">Outro</option></select></div>
+      <div class="field"><label>Observação</label><input name="notes" placeholder="${payoff ? 'Ex.: quitou no sistema antigo' : 'Ex.: pagou em dinheiro'}"></div>
+    </div>
+    <p class="small muted">${payoff
+      ? 'Todas as parcelas em aberto ficam pagas e o empréstimo passa para <strong>quitado</strong>. O cliente para de receber cobranças.'
+      : 'O valor abate primeiro as parcelas mais antigas, depois a de hoje. Se sobrar, adianta as próximas. Quem fica em dia não recebe os avisos seguintes do dia.'}</p>
+    ${overdue && !payoff ? '<label class="check"><input type="checkbox" name="waive_penalty"> Isentar multa e juros dos atrasos</label>' : ''}
+    <label class="check"><input type="checkbox" name="send_receipt"> Enviar recibo no WhatsApp para o cliente</label>
+    <div class="modal-foot"><button type="button" class="btn" data-cancel>Cancelar</button><button class="btn primary">${payoff ? 'Confirmar quitação' : 'Registrar pagamento'}</button></div>
+  </form>`, {
+    onMount: (m, close) => {
+      m.querySelector('[data-cancel]').onclick = close;
+      m.querySelector('form').onsubmit = (e) => {
+        e.preventDefault();
+        const f = formData(e.target);
+        const amount = toCents(f.amount);
+        if (!(amount > 0)) return toast('Informe o valor pago', 'error');
+        guard(async () => {
+          if (amount > balance && !(await confirmDialog(`O valor é maior que o saldo devedor (${brl(balance)}). A diferença não será aplicada. Continuar?`, 'Continuar'))) return;
+          const r = await api('POST', `/clients/${c.id}/pay-day`, { amount_cents: amount, paid_at: f.paid_at, method: f.method, notes: f.notes, waive_penalty: !!f.waive_penalty, send_receipt: !!f.send_receipt });
+          close();
+          toast(`${payoff ? 'Quitado' : 'Pagamento registrado'}: ${r.applied.length} parcela(s) abatida(s)${r.leftover_cents ? ` — sobra de ${brl(r.leftover_cents)} não aplicada` : ''}`);
+          if (r.receipt?.status === 'pending_manual' && r.receipt.wa_link && await confirmDialog('Abrir o WhatsApp para enviar o recibo?', 'Abrir WhatsApp')) {
+            openWa(r.receipt.wa_link); await api('POST', `/messages/${r.receipt.id}/mark-sent`);
+          } else if (r.receipt?.status === 'failed') toast('Recibo não enviado: ' + r.receipt.error, 'error');
+          refreshBadges();
+          onDone?.();
+        }, e.submitter);
+      };
+    },
+  });
+}
+
 async function runAutomationsUI(btn, after) {
   await guard(async () => {
     const preview = await api('POST', '/automations/run', { dryRun: true });
@@ -794,6 +838,7 @@ async function pageClient(main, id) {
     <div class="actions">
       ${c.wa_link ? `<a class="btn wa" href="${esc(c.wa_link)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
       <button class="btn" id="send-msg">Enviar mensagem</button>
+      ${balance > 0 ? '<button class="btn" id="pay-amount">Registrar pagamento</button><button class="btn" id="pay-off">Quitar</button>' : ''}
       <button class="btn" id="edit">Editar</button>
       <a class="btn primary" href="#/emprestimos/novo?cliente=${c.id}">+ Empréstimo</a></div></div>
     ${scoreCard(c.score_detail)}
@@ -833,6 +878,8 @@ async function pageClient(main, id) {
       </div>
     </div>`;
   $('#edit').onclick = () => clientDialog(c, reload);
+  if ($('#pay-amount')) $('#pay-amount').onclick = () => clientPayDialog(c, { balance, overdue, payoff: false }, reload);
+  if ($('#pay-off')) $('#pay-off').onclick = () => clientPayDialog(c, { balance, overdue, payoff: true }, reload);
   bindFileViewer(main);
   $('#send-msg').onclick = async () => messageDialog({ clientId: c.id, templates: await api('GET', '/templates'), onDone: reload });
   $('#archive').onclick = () => guard(async () => { await api('PUT', `/clients/${c.id}`, { archived: !c.archived }); reload(); });
