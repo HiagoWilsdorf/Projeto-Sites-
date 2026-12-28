@@ -494,25 +494,33 @@ test('InfinitePay: link na cobrança, webhook conferido no /payment_check e baix
     });
     assert.strictEqual(l.status, 201, JSON.stringify(l.data));
 
-    // Pré-visualização não cria link de verdade
-    const prev = await admin('POST', `/api/clients/${l.data.client_id}/daily-charge`, { preview: true });
-    assert.ok(prev.data.body.includes('gerado no envio'), prev.data.body);
-    assert.strictEqual(calls.length, 0);
-
+    // A mensagem leva a página "Pagar" (o cliente escolhe o valor). Nenhum link é criado no envio.
     const r1 = await runAutomations(t.db, { force: true, slotIndex: 0 });
     assert.strictEqual(r1.created, 1, JSON.stringify(r1));
+    assert.strictEqual(calls.length, 0);
+    const msg = (await admin('GET', '/api/messages?status=pending_manual')).data[0];
+    const m = msg.body.match(/pagar\.html\?c=(\d+)&t=([\w-]+)/);
+    assert.ok(m, msg.body);
+    const pub = t.browser();
+    const page = `/api/public/pay/${m[1]}/${m[2]}`;
+    assert.strictEqual((await pub('GET', `/api/public/pay/${m[1]}/errado00errado00`)).status, 404, 'código errado não abre');
+    const info = await pub('GET', page);
+    assert.strictEqual(info.status, 200);
+    assert.strictEqual(info.data.first_name, 'Pagador');
+    assert.strictEqual(info.data.suggested_cents, 6800);
+    assert.ok(!('balance_cents' in info.data), 'não expõe saldo');
+    assert.strictEqual((await pub('POST', page, { amount_cents: 50 })).status, 400);
+    assert.strictEqual((await pub('POST', page, { amount_cents: 99999999 })).status, 400);
+    // O cliente escolhe R$ 68,00
+    const go = await pub('POST', page, { amount_cents: 6800 });
+    assert.strictEqual(go.status, 200, JSON.stringify(go.data));
     const link = calls.find((c) => c.path === '/links');
     assert.strictEqual(link.body.handle, 'lacreoficial');
     assert.strictEqual(link.body.items[0].price, 6800);
     assert.ok(link.body.webhook_url.endsWith('/api/webhooks/infinitepay'));
-    const msg = (await admin('GET', '/api/messages?status=pending_manual')).data[0];
-    assert.ok(msg.body.includes(`lenc=${link.body.order_nsu}`), msg.body);
-    assert.ok(!/comprovante por aqui/.test(msg.body));
-    const day = (await admin('GET', '/api/collections')).data.by_client[0];
-    assert.strictEqual(day.charge.amount_cents, 6800);
-
-    // 2º horário reaproveita o mesmo link (mesmo valor)
-    await runAutomations(t.db, { force: true, slotIndex: 1 });
+    assert.ok(go.data.url.includes(`lenc=${link.body.order_nsu}`));
+    // Mesmo valor de novo: reaproveita o link
+    await pub('POST', page, { amount_cents: 6800 });
     assert.strictEqual(calls.filter((c) => c.path === '/links').length, 1);
 
     const hook = (b) => t.browser()('POST', '/api/webhooks/infinitepay', b);

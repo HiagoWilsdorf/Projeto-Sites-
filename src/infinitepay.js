@@ -113,4 +113,29 @@ async function dailyCharge(db, { client, settings, today, amountCents, siteUrl, 
   }
 }
 
-module.exports = { API, PIX_MIN_DISCOUNT, PIX_DISCOUNT, linkPrice, creditFor, handleOf, enabled, createLink, paymentCheck, dailyCharge };
+/**
+ * Link da página "Pagar" do cliente: o próprio cliente digita quanto vai pagar, o sistema gera o
+ * link da InfinitePay nesse valor e dá baixa no que ele pagou (das parcelas mais antigas para as novas).
+ * O código do link é uma assinatura (HMAC) do id do cliente com um segredo guardado no banco.
+ */
+async function payLinkSecret(db) {
+  let row = await db.one("SELECT value FROM settings WHERE key='pay_link_secret'");
+  if (!row?.value) {
+    await db.query("INSERT INTO settings(key, value) VALUES ('pay_link_secret', $1) ON CONFLICT (key) DO NOTHING", [crypto.randomBytes(32).toString('hex')]);
+    row = await db.one("SELECT value FROM settings WHERE key='pay_link_secret'");
+  }
+  return row.value;
+}
+async function payToken(db, clientId) {
+  return crypto.createHmac('sha256', await payLinkSecret(db)).update(`pagar:${clientId}`).digest('base64url').slice(0, 16);
+}
+async function checkPayToken(db, clientId, token) {
+  const good = Buffer.from(await payToken(db, clientId));
+  const got = Buffer.from(String(token || ''));
+  return got.length === good.length && crypto.timingSafeEqual(got, good);
+}
+async function payPageUrl(db, clientId, siteUrl) {
+  return `${String(siteUrl || '').replace(/\/+$/, '')}/pagar.html?c=${clientId}&t=${await payToken(db, clientId)}`;
+}
+
+module.exports = { API, PIX_MIN_DISCOUNT, PIX_DISCOUNT, linkPrice, creditFor, handleOf, enabled, createLink, paymentCheck, dailyCharge, payToken, checkPayToken, payPageUrl };

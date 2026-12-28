@@ -50,28 +50,20 @@ async function buildDigest(db, { client, settings, today, rows, templateBody, cr
   if (!pos.total_cents) return null;
   const first = pos.due[0] || pos.late[0];
   const loan = await db.one('SELECT * FROM loans WHERE id=$1', [first.loan_id]);
-  // InfinitePay: link de pagamento (Pix ou cartão), com baixa automática.
-  // Com parcela vencendo hoje: cobra a diária de hoje. Sem parcela hoje (contrato já passou do fim):
-  // cobra UMA parcela por dia, no valor da parcela do contrato, até quitar — nunca o saldo inteiro.
-  let amountCents = pos.due_cents;
-  if (!(amountCents > 0)) {
-    const quota = (await db.one('SELECT amount_cents FROM installments WHERE loan_id=$1 ORDER BY number LIMIT 1', [loan.id]))?.amount_cents || pos.total_cents;
-    amountCents = Math.min(pos.total_cents, quota);
-  }
-  const charge = /\{(pagamento|link_pagamento)\}/.test(templateBody)
-    ? await IP.dailyCharge(db, { client, settings, today, amountCents, siteUrl: M.siteUrl(), create: createCharge })
+  // Link de pagamento: a página "Pagar" do cliente, onde ELE digita quanto vai pagar. O link da
+  // InfinitePay é gerado na hora, nesse valor, e a baixa é feita no valor pago (mais antigas primeiro).
+  // Nenhum valor é cobrado "no escuro": o saldo importado pode estar desatualizado.
+  const payUrl = IP.enabled(settings) && /\{(pagamento|link_pagamento)\}/.test(templateBody)
+    ? await IP.payPageUrl(db, client.id, M.siteUrl())
     : null;
   const pix = settings.pix_key || '(consulte-nos)';
   const extra = {
     ...digestVars(pos),
-    link_pagamento: charge ? charge.url : `Chave PIX: ${pix}`,
-    pagamento: !charge ? `Chave PIX: ${pix}`
-      : charge.price_cents > charge.amount_cents
-        ? `Pague pelo link e escolha *Pix*: ${F.formatBRL(charge.amount_cents)} (no cartão: ${F.formatBRL(charge.price_cents)})\n${charge.url}`
-        : `Pague no Pix pelo link (escolha a opção Pix):\n${charge.url}`,
+    link_pagamento: payUrl || `Chave PIX: ${pix}`,
+    pagamento: payUrl ? `Pague pelo link (você escolhe o valor):\n${payUrl}` : `Chave PIX: ${pix}`,
   };
   const body = M.render(templateBody, await M.buildContext(db, { settings, client, loan, installment: first, extra }));
-  return { body, loanId: loan.id, installmentId: first.id, pos, charge };
+  return { body, loanId: loan.id, installmentId: first.id, pos, payUrl };
 }
 
 const DEFAULT_SLOTS = [['07:00', 'Cobrança diária'], ['09:40', 'Cobrança diária — 2º aviso'], ['12:00', 'Cobrança diária — 3º aviso']];

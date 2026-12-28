@@ -141,6 +141,37 @@ function createApp(opts = {}) {
     res.redirect(`/pago.html?ok=${ok ? 1 : 0}${receipt ? `&recibo=${encodeURIComponent(receipt)}` : ''}`);
   });
 
+  // Página "Pagar" (sem login): o cliente escolhe o valor. Mostra só o primeiro nome e o valor da parcela.
+  async function payClient(req) {
+    const id = int(req.params.cid);
+    const c = id > 0 ? await db.one('SELECT * FROM clients WHERE id=$1 AND NOT archived', [id]) : null;
+    if (!c || !(await IP.checkPayToken(db, c.id, req.params.token))) throw notFound('Link de pagamento');
+    const s = await DB.accountSettings(db, c.owner_id);
+    if (!IP.enabled(s)) throw bad('Pagamento pelo link indisponível. Fale com quem te atende.');
+    const ref = await today();
+    const rows = await db.query(`SELECT i.*, l.late_fee_percent, l.late_interest_daily, l.installments_count FROM installments i
+      JOIN loans l ON l.id=i.loan_id WHERE l.client_id=$1 AND l.status='active' AND i.status='open' ORDER BY i.due_date, i.number`, [c.id]);
+    const balance = rows.reduce((sum, r) => sum + F.installmentState(r, r, ref).remaining_cents, 0);
+    const quota = rows.length ? (await db.one('SELECT amount_cents FROM installments WHERE loan_id=$1 ORDER BY number LIMIT 1', [rows[0].loan_id]))?.amount_cents : 0;
+    return { c, s, ref, balance, quota: Math.min(quota || 0, balance) };
+  }
+  app.get('/api/public/pay/:cid/:token', async (req, res) => {
+    const { c, s, balance, quota } = await payClient(req);
+    res.json({ first_name: String(c.name || '').split(/\s+/)[0], business_name: s.business_name || '', suggested_cents: quota, has_open: balance > 0 });
+  });
+  app.post('/api/public/pay/:cid/:token', async (req, res) => {
+    const { c, s, ref, balance } = await payClient(req);
+    const amount = int(req.body?.amount_cents);
+    if (!(balance > 0)) throw bad('Não há valores em aberto. Obrigado!');
+    if (!(amount >= 100)) throw bad('O valor mínimo é R$ 1,00');
+    if (amount > balance) throw bad('Esse valor é maior do que o seu saldo em aberto. Fale com quem te atende.');
+    const today_ = await db.val('SELECT COUNT(*)::int FROM charges WHERE client_id=$1 AND day=$2', [c.id, ref]);
+    if (today_ >= 30) throw bad('Muitas tentativas hoje. Fale com quem te atende.');
+    const charge = await IP.dailyCharge(db, { client: c, settings: s, today: ref, amountCents: amount, siteUrl: M.siteUrl(baseUrl(req)), create: true });
+    if (!charge?.url) throw bad('Não foi possível gerar o link agora. Tente de novo em instantes.');
+    res.json({ url: charge.url });
+  });
+
   // ===================== Cron da Vercel =====================
   app.get('/api/cron/automations', async (req, res) => {
     const secret = process.env.CRON_SECRET;

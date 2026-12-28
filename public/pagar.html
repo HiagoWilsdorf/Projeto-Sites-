@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>Pagamento</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/cadastro.css">
+  <style>
+    .pay-amount { font-size: 28px; font-weight: 700; text-align: center; padding: 14px; }
+    .pay-sug { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 10px 0 4px; }
+    .pay-err { color: var(--danger, #b91c1c); margin-top: 10px; min-height: 1.2em; }
+  </style>
+</head>
+<body class="public">
+  <main class="pub-wrap">
+    <div class="card" style="padding:28px 20px">
+      <div id="loading" class="muted" style="text-align:center">Carregando…</div>
+      <form id="form" style="display:none">
+        <h1 id="hello" style="margin:0 0 6px;text-align:center">Pagamento</h1>
+        <p class="muted" style="text-align:center;margin:0 0 18px">Digite quanto você vai pagar agora. A baixa é feita automaticamente no valor que você pagar.</p>
+        <div class="field"><label for="amount">Valor a pagar (R$)</label>
+          <input id="amount" class="pay-amount" inputmode="decimal" placeholder="0,00" autocomplete="off" required></div>
+        <div class="pay-sug" id="sug"></div>
+        <button class="btn primary" id="go" style="width:100%;margin-top:14px;justify-content:center">Ir para o pagamento</button>
+        <div class="pay-err" id="err"></div>
+        <p class="small muted" style="text-align:center;margin-top:14px">Você será levado para a página segura da InfinitePay. Escolha <strong>Pix</strong> para pagar.</p>
+      </form>
+      <div id="done" style="display:none;text-align:center">
+        <div style="font-size:44px">✅</div>
+        <h1 style="margin:10px 0 6px">Tudo certo!</h1>
+        <p class="muted">Você não tem valores em aberto no momento. Obrigado!</p>
+      </div>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      var path = '/api/public/pay/' + encodeURIComponent(q.get('c') || '') + '/' + encodeURIComponent(q.get('t') || '');
+      var $ = function (id) { return document.getElementById(id); };
+      var brl = function (c) { return (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); };
+      var toCents = function (v) {
+        v = String(v || '').replace(/[^\d,.]/g, '');
+        if (v.indexOf(',') >= 0) v = v.replace(/\./g, '').replace(',', '.');
+        var n = Math.round(parseFloat(v) * 100);
+        return isFinite(n) ? n : 0;
+      };
+      var fail = function (msg) { $('loading').textContent = msg; };
+      fetch(path).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); }).then(function (x) {
+        if (!x.ok) return fail(x.d && x.d.error ? x.d.error : 'Link inválido.');
+        var d = x.d;
+        $('loading').style.display = 'none';
+        if (!d.has_open) { $('done').style.display = 'block'; return; }
+        $('form').style.display = 'block';
+        $('hello').textContent = 'Olá, ' + (d.first_name || '') + '!';
+        if (d.business_name) document.title = 'Pagamento — ' + d.business_name;
+        if (d.suggested_cents >= 100) {
+          var b = document.createElement('button');
+          b.type = 'button'; b.className = 'btn sm';
+          b.textContent = 'Valor da parcela: ' + brl(d.suggested_cents);
+          b.onclick = function () { $('amount').value = (d.suggested_cents / 100).toFixed(2).replace('.', ','); $('amount').focus(); };
+          $('sug').appendChild(b);
+        }
+        $('amount').focus();
+      }).catch(function () { fail('Sem conexão. Tente de novo.'); });
+      $('form').onsubmit = function (e) {
+        e.preventDefault();
+        var cents = toCents($('amount').value);
+        $('err').textContent = '';
+        if (cents < 100) { $('err').textContent = 'Digite um valor de pelo menos R$ 1,00.'; return; }
+        $('go').disabled = true; $('go').textContent = 'Gerando o pagamento…';
+        fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount_cents: cents }) })
+          .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+          .then(function (x) {
+            if (x.ok && x.d.url && /^https:\/\/[^/]*infinitepay\.io\//.test(x.d.url)) { location.href = x.d.url; return; }
+            $('err').textContent = (x.d && x.d.error) || 'Não foi possível gerar o pagamento. Tente de novo.';
+            $('go').disabled = false; $('go').textContent = 'Ir para o pagamento';
+          })
+          .catch(function () { $('err').textContent = 'Sem conexão. Tente de novo.'; $('go').disabled = false; $('go').textContent = 'Ir para o pagamento'; });
+      };
+    })();
+  </script>
+</body>
+</html>
