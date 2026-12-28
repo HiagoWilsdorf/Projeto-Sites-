@@ -164,6 +164,16 @@ async function dispatch(db, { ownerId, client = null, application = null, phone 
   if (dedupeKey && await db.one('SELECT 1 FROM messages WHERE dedupe_key=$1', [dedupeKey])) return null;
   const s = settings || await accountSettings(db, ownerId);
   const to = phone || client?.phone || application?.phone;
+  // Reserva a mensagem ANTES de enviar: a chave é única, então duas execuções ao mesmo tempo
+  // nunca mandam a mesma cobrança duas vezes (a segunda não consegue reservar e desiste).
+  let claimId = null;
+  if (dedupeKey) {
+    const row = await db.one(`INSERT INTO messages(owner_id, client_id, application_id, loan_id, installment_id, rule_id, dedupe_key, direction, channel, kind, phone, body, status)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,'out',$8,$9,$10,$11,'sending') ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
+    [ownerId, client?.id || null, application?.id || null, loanId, installmentId, ruleId, dedupeKey, channel, kind, to || null, body]);
+    if (!row) return null;
+    claimId = row.id;
+  }
   let status = 'logged', error = null, providerId = null, sentAt = null;
   if (channel === 'whatsapp') {
     if (client && !client.whatsapp_opt_in) {
@@ -175,6 +185,9 @@ async function dispatch(db, { ownerId, client = null, application = null, phone 
         if (status === 'sent') sentAt = new Date().toISOString();
       } catch (e) { status = 'failed'; error = e.message; }
     }
+  }
+  if (claimId) {
+    return db.one('UPDATE messages SET status=$2, error=$3, provider_id=$4, sent_at=$5 WHERE id=$1 RETURNING *', [claimId, status, error, providerId, sentAt]);
   }
   try {
     return await db.one(`INSERT INTO messages(owner_id, client_id, application_id, loan_id, installment_id, rule_id, dedupe_key, direction, channel, kind, phone, body, status, error, provider_id, sent_at)

@@ -145,8 +145,31 @@ function createApp(opts = {}) {
   app.get('/api/cron/automations', async (req, res) => {
     const secret = process.env.CRON_SECRET;
     if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.sendStatus(401);
-    // Limite de ~4 min por execução (a Vercel encerra em 5); o que sobrar sai na execução seguinte.
-    res.json(await runAutomations(db, { force: true, cron: true, timeBudgetMs: 240000 }));
+    // Uma execução por vez: uma "trava" com validade de 5 min (se cair no meio, libera sozinha).
+    const now = new Date();
+    await db.query("INSERT INTO settings(key, value) VALUES ('automation_lock_until', '') ON CONFLICT (key) DO NOTHING");
+    const lock = await db.one("UPDATE settings SET value=$1 WHERE key='automation_lock_until' AND (value='' OR value < $2) RETURNING value",
+      [new Date(now.getTime() + 290000).toISOString(), now.toISOString()]);
+    if (!lock) return res.json({ skipped: 'Outra execução das cobranças já está em andamento' });
+    let summary;
+    try {
+      // Limite de ~4 min por execução (a Vercel encerra em 5).
+      summary = await runAutomations(db, { force: true, cron: true, timeBudgetMs: 240000 });
+    } finally {
+      await db.query("UPDATE settings SET value='' WHERE key='automation_lock_until'");
+    }
+    // Sobrou gente na rodada? Continua na sequência (mesma pausa entre mensagens), sem esperar
+    // o próximo agendamento — assim a rodada inteira sai em ~40 min, não em horas.
+    const depth = Number(req.headers['x-cobranca-continua'] || 0);
+    if (summary.deferred > 0 && depth < 40 && req.headers.host) {
+      summary.continued = true;
+      fetch(`https://${req.headers.host}/api/cron/automations`, {
+        headers: { authorization: `Bearer ${secret}`, 'x-cobranca-continua': String(depth + 1) },
+        signal: AbortSignal.timeout(4000),
+      }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 1500)); // garante que o pedido saiu antes de responder
+    }
+    res.json(summary);
   });
 
   app.get('/api/cron/backup', async (req, res) => {
