@@ -447,7 +447,19 @@ test('cobrança diária em 3 horários (07:00, 09:40, 12:00): 1 mensagem por hor
     const col = (await admin('GET', '/api/collections')).data.by_client[0];
     await admin('POST', `/api/clients/${l.data.client_id}/pay-day`, { amount_cents: col.total_cents, send_receipt: false });
     assert.strictEqual((await run('12:04')).created, 0, 'quem pagou não recebe o 3º aviso');
-    assert.match((await run('15:30')).skipped || '', /Fora dos horários/, 'horário perdido há mais de 2h não é enviado');
+    const late = await run('15:30');
+    assert.strictEqual(late.skipped, null, 'sem limite de tempo: o agendamento continua rodando à tarde');
+    assert.strictEqual(late.created, 0, 'quem pagou continua sem receber, e nada sai em dobro');
+
+    // Rodada não terminou (cliente novo, sem nenhuma mensagem hoje): tudo o que faltou sai, em ordem.
+    const l2 = await admin('POST', '/api/loans', {
+      new_client: { name: 'Cliente Atrasado na Fila', phone: '11955556666' }, principal_cents: 50000, interest_rate: 35, method: 'flat_total',
+      frequency: 'daily', installments_count: 10, start_date: F.addDays(today, -1), skip_days: '', send_confirmation: false,
+    });
+    assert.strictEqual(l2.status, 201);
+    const catchUp = await run('15:45');
+    assert.strictEqual(catchUp.created, 3, '07:00, 09:40 e 12:00 saem para quem ficou de fora: ' + JSON.stringify(catchUp));
+    assert.strictEqual((await run('16:00')).created, 0, 'e não repetem');
 
     // Horários editáveis no painel
     await admin('PUT', '/api/settings', { daily_slots: JSON.stringify([{ time: '08:15', template_id: slots[2].template_id }]) });

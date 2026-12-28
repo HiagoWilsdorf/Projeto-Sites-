@@ -75,7 +75,7 @@ async function buildDigest(db, { client, settings, today, rows, templateBody, cr
 }
 
 const DEFAULT_SLOTS = [['07:00', 'Cobrança diária'], ['09:40', 'Cobrança diária — 2º aviso'], ['12:00', 'Cobrança diária — 3º aviso']];
-const SLOT_GRACE_MIN = 120; // um horário perdido (sistema fora do ar) ainda sai até 2h depois; depois disso, não
+const SLOT_GRACE_MIN = 120; // só para a prévia manual; o agendamento não tem limite (cada horário vai até o fim)
 
 /** Horários da cobrança diária, em ordem: [{ time:'07:00', template_id, template_name, body }]. */
 async function dailySlots(db, g) {
@@ -176,9 +176,16 @@ async function runAutomations(db, opts = {}) {
   // Cobrança diária em horários: no agendamento (a cada 15 min) só envia quando um horário chegou.
   const slots = await dailySlots(db, g);
   const now = opts.now || F.nowTimeIn(g.timezone);
-  const slotIdx = opts.slotIndex ?? activeSlot(slots, now, { strict: !!opts.cron });
+  // Quais horários rodar agora. No agendamento: TODOS os horários de hoje que já chegaram, em ordem,
+  // sem limite de tempo — um horário só "termina" quando todos os clientes receberam a mensagem dele.
+  // (Se a rodada das 07h ainda não acabou quando chegam as 09h30, primeiro termina a das 07h.)
+  let slotList;
+  if (opts.slotIndex != null) slotList = slots[opts.slotIndex] ? [opts.slotIndex] : [];
+  else if (opts.cron) slotList = slots.map((s, i) => (s.time <= now ? i : -1)).filter((i) => i >= 0);
+  else { const i = activeSlot(slots, now, { strict: false }); slotList = i >= 0 ? [i] : []; }
+  const slotIdx = slotList.length ? slotList[slotList.length - 1] : -1;
   const slot = slots[slotIdx] || null;
-  summary.slot = slot ? `${slot.time} — ${slot.template_name}` : null;
+  summary.slot = slotList.length ? slotList.map((i) => `${slots[i].time} — ${slots[i].template_name}`).join(' | ') : null;
   if (opts.cron && !slot) { summary.skipped = `Fora dos horários de cobrança (agora ${now})`; return summary; }
   const dailyByClient = new Map();
 
@@ -213,10 +220,12 @@ async function runAutomations(db, opts = {}) {
   }
 
   // Resumo diário: uma mensagem por cliente com empréstimo diário.
-  if (dailyByClient.size) {
-    const tpl = slot ? slot.body : await digestTemplate(db);
+  for (const si of (slotList.length ? slotList : [-1])) {
+    if (!dailyByClient.size) break;
+    const sl = slots[si] || null;
+    const tpl = sl ? sl.body : await digestTemplate(db);
     // 1º horário mantém a chave antiga; os seguintes ganham :s2, :s3… (cada horário sai 1 vez por cliente por dia)
-    const suffix = slotIdx > 0 ? `:s${slotIdx + 1}` : '';
+    const suffix = si > 0 ? `:s${si + 1}` : '';
     for (const [clientId, rows] of dailyByClient) {
       const key = `dg:c${clientId}:${today}${suffix}`;
       if (sentKeys.has(key)) continue;
@@ -224,7 +233,7 @@ async function runAutomations(db, opts = {}) {
       const settings = await memo(cache.s, rows[0].owner_id, () => accountSettings(db, rows[0].owner_id));
       const d = await buildDigest(db, { client, settings, today, rows, templateBody: tpl, createCharge: !opts.dryRun });
       if (!d) continue;
-      await deliver({ ownerId: rows[0].owner_id, client, loanId: d.loanId, installmentId: d.installmentId, dedupeKey: key, channel: 'whatsapp', kind: 'daily', body: d.body, settings }, (slot ? slot.template_name : 'Cobrança diária'));
+      await deliver({ ownerId: rows[0].owner_id, client, loanId: d.loanId, installmentId: d.installmentId, dedupeKey: key, channel: 'whatsapp', kind: 'daily', body: d.body, settings }, (sl ? sl.template_name : 'Cobrança diária'));
     }
   }
   return summary;

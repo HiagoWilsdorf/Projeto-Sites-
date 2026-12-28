@@ -5,7 +5,7 @@
   ],
   "schedules": {
     "cobrancas": {
-      "schedule": "*/15 7-12 * * *",
+      "schedule": "*/15 7-21 * * *",
       "timezone": "America/Sao_Paulo",
       "path": "/api/cron/automations",
       "requestMethod": "GET"
