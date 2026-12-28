@@ -50,9 +50,16 @@ async function buildDigest(db, { client, settings, today, rows, templateBody, cr
   if (!pos.total_cents) return null;
   const first = pos.due[0] || pos.late[0];
   const loan = await db.one('SELECT * FROM loans WHERE id=$1', [first.loan_id]);
-  // InfinitePay: link de pagamento do valor para ficar em dia (Pix ou cartão), com baixa automática.
+  // InfinitePay: link de pagamento (Pix ou cartão), com baixa automática.
+  // Com parcela vencendo hoje: cobra a diária de hoje. Sem parcela hoje (contrato já passou do fim):
+  // cobra UMA parcela por dia, no valor da parcela do contrato, até quitar — nunca o saldo inteiro.
+  let amountCents = pos.due_cents;
+  if (!(amountCents > 0)) {
+    const quota = (await db.one('SELECT amount_cents FROM installments WHERE loan_id=$1 ORDER BY number LIMIT 1', [loan.id]))?.amount_cents || pos.total_cents;
+    amountCents = Math.min(pos.total_cents, quota);
+  }
   const charge = /\{(pagamento|link_pagamento)\}/.test(templateBody)
-    ? await IP.dailyCharge(db, { client, settings, today, amountCents: pos.due_cents > 0 ? pos.due_cents : pos.total_cents, siteUrl: M.siteUrl(), create: createCharge })
+    ? await IP.dailyCharge(db, { client, settings, today, amountCents, siteUrl: M.siteUrl(), create: createCharge })
     : null;
   const pix = settings.pix_key || '(consulte-nos)';
   const extra = {
