@@ -272,6 +272,9 @@ CREATE TABLE IF NOT EXISTS charges (
 );
 CREATE INDEX IF NOT EXISTS idx_charges_client_day ON charges(client_id, day);
 ALTER TABLE charges ADD COLUMN IF NOT EXISTS price_cents INTEGER;
+-- Chave Pix do cliente para receber o empréstimo (pedida no WhatsApp depois da aprovação)
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS payout_pix TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS payout_status TEXT NOT NULL DEFAULT '';
 -- Mensagens recebidas de quem não é cliente nem cadastro não ficam no site
 DELETE FROM messages WHERE direction='in' AND client_id IS NULL AND application_id IS NULL;
 `;
@@ -336,7 +339,12 @@ const DEFAULT_SETTINGS = {
   bot_human_reply: 'Certo! Já avisei o atendente, em breve você será respondido.',
   msg_needs_changes: 'Olá {primeiro_nome}! Analisamos seu cadastro e precisamos que você reenvie alguns itens:\n{pendencias}\n\nUse o mesmo link: {link}\n\n{empresa}',
   msg_approved: 'Olá {primeiro_nome}! 🎉 Seu cadastro foi aprovado. Em breve entraremos em contato para a liberação do valor.\n\n{empresa}',
-  msg_rejected: 'Olá {primeiro_nome}. Após análise, infelizmente não poderemos seguir com seu pedido neste momento.\n\n{empresa}',
+  msg_rejected: 'Olá {primeiro_nome}. Após análise, infelizmente não poderemos seguir com seu pedido neste momento.\n\nMotivo: {motivo}\n\n{empresa}',
+  // Liberação: depois da aprovação o sistema pede a chave Pix e guarda a resposta do cliente
+  ask_pix_on_approve: '1',
+  msg_ask_pix: 'Para liberarmos o valor, responda esta mensagem com a sua *chave Pix* (CPF, celular, e-mail ou chave aleatória).\n\n⚠️ A chave precisa estar no *seu nome* ({nome}).',
+  msg_pix_received: 'Recebemos sua chave Pix: *{chave_pix}* ✅\n\nAssim que o valor for liberado, avisaremos por aqui.\n\n{empresa}',
+  msg_pix_invalid: 'Não consegui identificar uma chave Pix nessa mensagem. 🤔\n\nEnvie só a chave, por exemplo: CPF (somente números), celular com DDD, e-mail ou a chave aleatória.',
   // Empréstimo diário
   daily_slots: '',               // horários da cobrança diária: JSON [{time:'07:00', template_id}] — vazio = padrão 07:00 / 09:40 / 12:00
   daily_digest_enabled: '1',      // 1 mensagem por cliente por dia (parcela do dia + atrasos) nos empréstimos diários

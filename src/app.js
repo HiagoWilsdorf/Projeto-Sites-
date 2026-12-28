@@ -629,6 +629,7 @@ function createApp(opts = {}) {
         failed_messages: await db.val(`SELECT COUNT(*)::int FROM messages WHERE ${wm} AND status='failed' AND created_at >= now() - interval '7 days'`, pm),
         unread_inbound: await db.val(`SELECT COUNT(*)::int FROM messages WHERE ${wm} AND direction='in' AND status='received'`, pm),
         applications_review: await db.val(`SELECT COUNT(*)::int FROM applications WHERE ${wm} AND status='submitted'`, pm),
+        payout_ready: await db.val(`SELECT COUNT(*)::int FROM clients WHERE ${wm} AND NOT archived AND payout_status='received'`, pm),
         applications_open: await db.val(`SELECT COUNT(*)::int FROM applications WHERE ${wm} AND status IN ('pending','needs_changes')`, pm),
         // Operação do dia (empréstimo diário)
         due_today: open.filter((i) => i.due_date === ref).reduce((s, i) => s + i.remaining_cents, 0),
@@ -866,6 +867,7 @@ function createApp(opts = {}) {
           [l.id, r.number, r.due_date, r.amount_cents, r.principal_cents, r.interest_cents]);
       }
       await logNote(q, { ownerId, clientId: client.id, loanId: l.id, body: `Empréstimo #${l.id} liberado: ${F.formatBRL(inp.principal)} em ${inp.count}x (total ${F.formatBRL(total)}).` });
+      await q.query("UPDATE clients SET payout_status='released' WHERE id=$1 AND payout_status IN ('waiting','received')", [client.id]);
       return l.id;
     });
     const loan = await db.one('SELECT * FROM loans WHERE id=$1', [loanId]);
@@ -1261,7 +1263,7 @@ function createApp(opts = {}) {
     const names = await accountNames();
     const add = (o) => items.push({ ...o, account_name: o.owner_id ? names[o.owner_id] : undefined });
     const p = [];
-    const clients = await db.query(`SELECT id, owner_id, name, phone, document, notes, whatsapp_opt_in FROM clients
+    const clients = await db.query(`SELECT id, owner_id, name, phone, document, notes, whatsapp_opt_in, payout_status, payout_pix FROM clients
       WHERE NOT archived AND ${where(req, 'owner_id', p)} ORDER BY name`, p);
     const p2 = [];
     const failed = await db.query(`SELECT DISTINCT ON (m.client_id) m.client_id, m.error, m.created_at, m.phone
@@ -1271,6 +1273,7 @@ function createApp(opts = {}) {
     const failedBy = Object.fromEntries(failed.map((f) => [f.client_id, f]));
     for (const c of clients) {
       const base = { owner_id: c.owner_id, client_id: c.id, client_name: c.name, link: `#/clientes/${c.id}` };
+      if (c.payout_status === 'received') add({ ...base, level: 'info', category: 'liberacao', title: 'Liberar empréstimo', detail: `Cadastro aprovado e chave Pix recebida: ${c.payout_pix}. Faça o Pix e cadastre o empréstimo para começar as cobranças.` });
       const f = failedBy[c.id];
       if (f) add({ ...base, level: 'error', category: 'whatsapp', title: 'Mensagem não enviada', detail: `${f.error || 'Falha no envio'} — tentativa em ${new Date(f.created_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}` });
       const ph = c.whatsapp_opt_in ? phoneProblem(c.phone) : null;
@@ -1470,7 +1473,11 @@ function createApp(opts = {}) {
     });
     const s = await DB.getSettings(db);
     const notify = req.body?.notify;
-    const message = notify === false || notify === 'false' ? null : await notifyApplicant(req, a, s.msg_rejected, {}, 'review');
+    // O motivo vai para o cliente. Se a mensagem configurada não tem {motivo}, ele entra no fim.
+    let tpl = s.msg_rejected;
+    if (!/\{motivo\}/.test(tpl) && note) tpl = `${tpl}\n\nMotivo: ${note.replace(/[{}]/g, '')}`;
+    if (!note) tpl = tpl.replace(/\n*Motivo: \{motivo\}\n*/g, '\n\n').trim();
+    const message = notify === false || notify === 'false' || notify === '0' ? null : await notifyApplicant(req, a, tpl, { motivo: note }, 'review');
     res.json({ ok: true, message });
   });
 
@@ -1498,8 +1505,15 @@ function createApp(opts = {}) {
       return c.id;
     });
     const s = await DB.getSettings(db);
-    const message = req.body?.notify === false ? null : await notifyApplicant(req, a, s.msg_approved, {}, 'review');
-    res.json({ ok: true, client_id: clientId, message });
+    const notify = req.body?.notify !== false;
+    const message = notify ? await notifyApplicant(req, a, s.msg_approved, {}, 'review') : null;
+    // Em seguida pede a chave Pix para a liberação; a resposta do cliente fica guardada no perfil.
+    let pixMessage = null;
+    if (notify && s.ask_pix_on_approve !== '0' && message && message.status !== 'failed') {
+      await db.query("UPDATE clients SET payout_status='waiting' WHERE id=$1", [clientId]);
+      pixMessage = await notifyApplicant(req, a, s.msg_ask_pix, {}, 'review');
+    }
+    res.json({ ok: true, client_id: clientId, message, pix_message: pixMessage });
   });
 
   api.delete('/applications/:id', async (req, res) => {

@@ -230,18 +230,19 @@ function renderAlertStrip() {
   else if (html) main.insertAdjacentHTML('afterbegin', html);
 }
 
-const ALERT_CAT = { whatsapp: 'WhatsApp', telefone: 'Telefone', documento: 'CPF', conferir: 'A conferir', backup: 'Backup', pagamento: 'Pagamento' };
+const ALERT_CAT = { liberacao: 'Liberação', whatsapp: 'WhatsApp', telefone: 'Telefone', documento: 'CPF', conferir: 'A conferir', backup: 'Backup', pagamento: 'Pagamento' };
 async function pageAlerts(main) {
   const a = await refreshAlerts(true);
   if (!a) throw new Error('Não foi possível carregar as pendências');
   const row = (i) => `<a class="list-item alert-item ${i.level}" href="${i.link || '#/pendencias'}">
-      <div><div><span class="badge ${i.level === 'error' ? 'danger' : 'warn'}">${i.level === 'error' ? 'Erro' : 'Aviso'}</span> <span class="badge info">${ALERT_CAT[i.category] || esc(i.category)}</span>
+      <div><div><span class="badge ${i.level === 'error' ? 'danger' : i.level === 'info' ? 'primary' : 'warn'}">${i.level === 'error' ? 'Erro' : i.level === 'info' ? 'Ação' : 'Aviso'}</span> <span class="badge info">${ALERT_CAT[i.category] || esc(i.category)}</span>
         <strong>${esc(i.title)}</strong>${i.client_name ? ` — ${esc(i.client_name)}` : ''}${i.account_name && isAdmin() && !getScope() ? ` <span class="muted small">(${esc(i.account_name)})</span>` : ''}</div>
       <div class="small muted">${esc(i.detail)}</div></div><span class="muted">›</span></a>`;
-  const errs = a.items.filter((i) => i.level === 'error'), warns = a.items.filter((i) => i.level === 'warning');
+  const errs = a.items.filter((i) => i.level === 'error'), warns = a.items.filter((i) => i.level === 'warning'), acts = a.items.filter((i) => i.level === 'info');
   main.innerHTML = `<div class="page-head"><div><h1>Pendências</h1><div class="muted small">Falhas e dados que precisam ser corrigidos. A lista se atualiza sozinha quando o problema é resolvido.</div></div>
       <div class="actions"><button class="btn" id="alerts-reload">Atualizar</button></div></div>
     ${!a.items.length ? '<div class="card empty">✅ Nenhuma pendência. Está tudo certo.</div>' : ''}
+    ${acts.length ? `<div class="card"><h2>Para liberar (${acts.length})</h2><p class="small muted">Clientes aprovados que já mandaram a chave Pix. Faça o Pix e cadastre o empréstimo: as cobranças diárias começam sozinhas.</p><div class="menu-list">${acts.map(row).join('')}</div></div>` : ''}
     ${errs.length ? `<div class="card"><h2>Erros (${errs.length})</h2><p class="small muted">Impedem cobrança, mensagem ou backup. Corrija primeiro.</p><div class="menu-list">${errs.map(row).join('')}</div></div>` : ''}
     ${warns.length ? `<div class="card"><h2>Avisos (${warns.length})</h2><p class="small muted">Dados a conferir. Para tirar um aviso "A conferir", corrija o dado e apague a linha com "conferir" das observações do cliente.</p><div class="menu-list">${warns.map(row).join('')}</div></div>` : ''}`;
   $('#alerts-reload').onclick = () => router();
@@ -522,9 +523,10 @@ async function pageDashboard(main) {
       <div class="kpi"><div class="label">Lucro realizado</div><div class="value">${brl(t.profit_realized)}</div><div class="sub">juros + encargos recebidos</div></div>
       <div class="kpi"><div class="label">Lucro projetado</div><div class="value">${brl(t.expected_profit)}</div><div class="sub">se tudo for pago</div></div>
     </div>
-    ${t.pending_manual || t.unread_inbound || t.failed_messages || t.applications_review ? `<div class="card" style="margin-bottom:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+    ${t.pending_manual || t.unread_inbound || t.failed_messages || t.applications_review || t.payout_ready ? `<div class="card" style="margin-bottom:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
       <strong>Atenção:</strong>
       ${t.applications_review ? `<a class="badge primary" href="#/cadastros">${t.applications_review} cadastro(s) aguardando análise</a>` : ''}
+      ${t.payout_ready ? `<a class="badge primary" href="#/pendencias">${t.payout_ready} cliente(s) com chave Pix recebida — liberar</a>` : ''}
       ${t.pending_manual ? `<a class="badge warn" href="#/mensagens?status=pending_manual">${t.pending_manual} mensagem(ns) aguardando envio manual</a>` : ''}
       ${t.unread_inbound ? `<a class="badge info" href="#/mensagens?status=received">${t.unread_inbound} resposta(s) de clientes</a>` : ''}
       ${t.failed_messages ? `<a class="badge danger" href="#/mensagens?status=failed">${t.failed_messages} falha(s) de envio</a>` : ''}
@@ -873,6 +875,7 @@ async function pageClient(main, id) {
           <div class="progress" style="margin-top:6px"><div style="width:${(l.paid_count / l.installments_count) * 100}%"></div></div></div>
           <div class="right"><div class="num"><strong>${brl(l.balance_cents)}</strong></div>${l.overdue_count ? `<span class="badge danger">${l.overdue_count} atrasada(s)</span>` : ''}</div></div>`).join('') : '<div class="empty">Nenhum empréstimo</div>'}</div>
         <div class="card"><h2>Dados</h2>
+          ${c.payout_status || c.payout_pix ? `<div class="summary-row"><span class="muted">Chave Pix p/ liberação</span><span>${c.payout_pix ? `<strong>${esc(c.payout_pix)}</strong>` : '—'} ${{ waiting: '<span class="badge warn">aguardando o cliente enviar</span>', received: '<span class="badge primary">recebida — liberar</span>', released: '<span class="badge ok">liberado</span>' }[c.payout_status] || ''}</span></div>` : ''}
           <div class="summary-row"><span class="muted">Nascimento</span><span>${dateBR(c.birth_date)}</span></div>
           <div class="summary-row"><span class="muted">Profissão</span><span>${esc(c.occupation || '—')}</span></div>
           <div class="summary-row"><span class="muted">Renda</span><span>${c.income_cents ? brl(c.income_cents) : '—'}</span></div>
@@ -1465,7 +1468,7 @@ async function pageApplication(main, id) {
       const r = await api('POST', `/applications/${a.id}/request-changes`, formData(e.target)); close(); await after(r, 'Correção solicitada ao cliente'); reload(); }, e.submitter); }; },
   });
   if ($('#reject-app')) $('#reject-app').onclick = () => modal('Recusar cadastro', `<form>
-      <div class="field"><label>Motivo interno (opcional)</label><textarea name="note" rows="3"></textarea></div>
+      <div class="field"><label>Motivo da recusa</label><textarea name="note" rows="3" placeholder="ex.: renda não comprovada" required></textarea><div class="hint">O motivo vai na mensagem para o cliente.</div></div>
       <label class="check"><input type="checkbox" name="notify" checked> Avisar o cliente no WhatsApp</label>
       <div class="modal-foot"><button class="btn danger">Recusar cadastro</button></div></form>`, {
     onMount: (m, close) => { m.querySelector('form').onsubmit = (e) => { e.preventDefault(); guard(async () => {
@@ -1535,7 +1538,7 @@ function pageMore(main) {
 }
 
 // ---------- Configurações ----------
-const BOOL_SETTINGS = ['automations_enabled', 'send_receipt_on_payment', 'send_release_message', 'signup_messages', 'bot_enabled', 'bot_new_contact', 'daily_digest_enabled', 'skip_sunday_messages', 'round_installments'];
+const BOOL_SETTINGS = ['ask_pix_on_approve', 'automations_enabled', 'send_receipt_on_payment', 'send_release_message', 'signup_messages', 'bot_enabled', 'bot_new_contact', 'daily_digest_enabled', 'skip_sunday_messages', 'round_installments'];
 function plansToText(json) {
   try { return JSON.parse(json || '[]').map((p) => `${p.principal_cents % 100 ? centsToInput(p.principal_cents) : p.principal_cents / 100} x ${p.count}`).join('\n'); } catch { return ''; }
 }
@@ -1660,7 +1663,11 @@ async function pageSettings(main, query) {
     <div class="card"><h2>Mensagens da análise de cadastro</h2><div class="form-grid">
       <div class="field"><label>Correções necessárias</label><textarea name="msg_needs_changes" rows="6">${esc(g.msg_needs_changes)}</textarea><div class="hint">{pendencias} = documentos recusados e motivos · {link}</div></div>
       <div class="field"><label>Cadastro aprovado</label><textarea name="msg_approved" rows="6">${esc(g.msg_approved)}</textarea></div>
-      <div class="field"><label>Cadastro recusado</label><textarea name="msg_rejected" rows="4">${esc(g.msg_rejected)}</textarea></div>
+      <div class="field"><label>Cadastro recusado</label><textarea name="msg_rejected" rows="4">${esc(g.msg_rejected)}</textarea><div class="hint">{motivo} = o motivo escrito na recusa</div></div>
+      <div class="field"><label>Pedido da chave Pix (sai logo depois da aprovação)</label><textarea name="msg_ask_pix" rows="5">${esc(g.msg_ask_pix)}</textarea>
+        <label class="check"><input type="checkbox" name="ask_pix_on_approve" ${g.ask_pix_on_approve !== '0' ? 'checked' : ''}> Pedir a chave Pix ao aprovar</label></div>
+      <div class="field"><label>Chave Pix recebida</label><textarea name="msg_pix_received" rows="4">${esc(g.msg_pix_received)}</textarea><div class="hint">{chave_pix} = a chave enviada</div></div>
+      <div class="field"><label>Chave Pix não reconhecida</label><textarea name="msg_pix_invalid" rows="4">${esc(g.msg_pix_invalid)}</textarea></div>
     </div></div>
     <div class="card save-bar"><button class="btn primary">Salvar sistema</button></div>
     </form>

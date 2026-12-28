@@ -1,5 +1,5 @@
 'use strict';
-const { accountSettings, randomToken } = require('./db');
+const { accountSettings, getSettings, randomToken } = require('./db');
 const F = require('./finance');
 
 function normalizePhone(phone, cc = '55') {
@@ -268,7 +268,42 @@ async function handleInbound(db, owner, m, baseUrl) {
   return { client, application, isNew, reply };
 }
 
+/**
+ * Reconhece uma chave Pix numa mensagem: CPF/CNPJ, celular, e-mail ou chave aleatória.
+ * Devolve a chave normalizada ou null.
+ */
+function parsePixKey(text) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 120 || /^\[/.test(t)) return null;
+  const email = t.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/);
+  if (email) return email[0].toLowerCase();
+  const evp = t.match(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i);
+  if (evp) return evp[0].toLowerCase();
+  // Números: pega a maior sequência com pontuação comum (CPF 000.000.000-00, (51) 99999-0000, +55…)
+  const runs = t.match(/\+?[\d][\d .()\-/]{8,22}\d/g) || [];
+  for (const r of runs) {
+    const d = r.replace(/\D/g, '');
+    if (d.length === 11 && /^\d{3}\.\d{3}\.\d{3}-?\d{2}$/.test(r.trim())) return d;            // CPF com pontos
+    if (d.length === 14) return d;                                                          // CNPJ
+    if (d.length === 11 && /^[1-9]{2}9/.test(d) && !/cpf/i.test(t)) return `+55${d}`;       // celular com DDD
+    if (d.length === 11) return d;                                                          // CPF só números
+    if (d.length === 13 && d.startsWith('55') && d[4] === '9') return `+${d}`;              // +55 DDD 9xxxx
+    if (d.length === 10 && /^[1-9]{2}/.test(d)) return `+55${d}`;                           // fixo/antigo
+  }
+  return null;
+}
+
 async function botReply(db, s, { client, application, isNew, text, baseUrl }) {
+  // Cliente aprovado aguardando a chave Pix para receber o empréstimo
+  if (client && client.payout_status === 'waiting') {
+    const g = await getSettings(db);
+    const key = parsePixKey(text);
+    if (!key) return /^\[/.test(String(text || '')) ? null : render(g.msg_pix_invalid, await buildContext(db, { settings: s, client }));
+    await db.query("UPDATE clients SET payout_pix=$1, payout_status='received' WHERE id=$2", [key, client.id]);
+    await db.query("INSERT INTO messages(owner_id, client_id, direction, channel, kind, body, status) VALUES ($1,$2,'note','crm','note',$3,'logged')",
+      [client.owner_id, client.id, `Chave Pix para liberação recebida pelo WhatsApp: ${key}`]);
+    return render(g.msg_pix_received, await buildContext(db, { settings: s, client, extra: { chave_pix: key } }));
+  }
   if (application) {
     const ctx = await buildContext(db, { settings: s, application, baseUrl });
     if (isNew) return render(s.bot_welcome, ctx);
@@ -382,5 +417,5 @@ async function connectionQR(s) {
 module.exports = {
   needsPacing, omniEnsureWebhook, disconnectWhatsApp,
   normalizePhone, waLink, render, siteUrl, applicationLink, loanBalance, buildContext, sendWhatsApp, dispatch,
-  parseInbound, handleInbound, botReply, connectionStatus, connectionQR,
+  parseInbound, handleInbound, botReply, parsePixKey, connectionStatus, connectionQR,
 };

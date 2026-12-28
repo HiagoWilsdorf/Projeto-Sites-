@@ -239,9 +239,22 @@ test('WhatsApp → link de cadastro → envio de documentos → aprovação no s
     assert.ok(client.files.length >= view.document_types.length);
     assert.ok(wa.sent[3].message.includes('aprovado'));
 
+    // 4b) Depois da aprovação o sistema pede a chave Pix; a resposta fica guardada no perfil
+    assert.ok(wa.sent[4].message.includes('chave Pix'), wa.sent[4].message);
+    assert.strictEqual(client.payout_status, 'waiting');
+    await anon('POST', hook, { data: { key: { remoteJid: '5511977776666@s.whatsapp.net', fromMe: false, id: 'P1' }, message: { conversation: 'oi, tudo bem?' } } });
+    assert.ok(wa.sent.at(-1).message.includes('Não consegui identificar'), wa.sent.at(-1).message);
+    await anon('POST', hook, { data: { key: { remoteJid: '5511977776666@s.whatsapp.net', fromMe: false, id: 'P2' }, message: { conversation: 'minha chave é 123.456.789-09' } } });
+    assert.ok(wa.sent.at(-1).message.includes('12345678909'), wa.sent.at(-1).message);
+    const withPix = (await af('GET', `/api/clients/${client.id}`)).data;
+    assert.strictEqual(withPix.payout_pix, '12345678909');
+    assert.strictEqual(withPix.payout_status, 'received');
+    assert.ok((await af('GET', '/api/alerts')).data.items.some((i) => i.category === 'liberacao' && i.client_id === client.id));
+
     // 5) Agora é cliente: bot responde o menu
     const loan = await af('POST', '/api/loans', { client_id: client.id, principal_cents: 150000, interest_rate: 10, method: 'simple', frequency: 'monthly', installments_count: 3 });
     assert.strictEqual(loan.data.confirmation.status, 'sent');
+    assert.strictEqual((await af('GET', `/api/clients/${client.id}`)).data.payout_status, 'released');
     await anon('POST', hook, { data: { key: { remoteJid: '5511977776666@s.whatsapp.net', fromMe: false, id: 'A3' }, message: { conversation: '1' } } });
     assert.ok(wa.sent.at(-1).message.includes('próxima parcela'));
 
@@ -251,6 +264,12 @@ test('WhatsApp → link de cadastro → envio de documentos → aprovação no s
     const s2 = await anon('POST', `/api/public/signup/${slug}`, { name: 'Bia', phone: '(31) 98888-1111' });
     assert.strictEqual(s2.status, 201);
     assert.strictEqual((await af('GET', '/api/applications?status=pending')).data.length, 1);
+
+    // Recusa: o motivo vai na mensagem para o cliente
+    const bia = (await af('GET', '/api/applications?status=pending')).data[0];
+    const rj = await af('POST', `/api/applications/${bia.id}/reject`, { note: 'renda não comprovada', notify: true });
+    assert.strictEqual(rj.status, 200, JSON.stringify(rj.data));
+    assert.ok(wa.sent.at(-1).message.includes('Motivo: renda não comprovada'), wa.sent.at(-1).message);
 
     // token errado no webhook
     assert.strictEqual((await anon('POST', '/api/webhooks/whatsapp/errado', {})).status, 403);
