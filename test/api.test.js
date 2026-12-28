@@ -550,5 +550,17 @@ test('InfinitePay: link na cobrança, webhook conferido no /payment_check e baix
 
     // Próximo horário do dia: quem pagou não recebe
     assert.strictEqual((await runAutomations(t.db, { force: true, slotIndex: 2 })).created, 0);
+
+    // Pagou só uma parte (ainda com atraso no sistema): também não recebe mais avisos hoje
+    const l2 = await admin('POST', '/api/loans', {
+      new_client: { name: 'Pagou Parte', phone: '11944443333' }, principal_cents: 50000, interest_rate: 35, method: 'flat_total',
+      frequency: 'daily', installments_count: 10, start_date: F.addDays(today, -4), first_due_date: F.addDays(today, -3), skip_days: '', send_confirmation: false,
+    });
+    assert.strictEqual((await runAutomations(t.db, { force: true, slotIndex: 0 })).created, 1);
+    const part = await admin('POST', `/api/clients/${l2.data.client_id}/pay-day`, { amount_cents: 1000, send_receipt: false });
+    assert.strictEqual(part.status, 200, JSON.stringify(part.data));
+    const r3 = await runAutomations(t.db, { force: true, slotIndex: 1 });
+    assert.strictEqual(r3.created, 0, JSON.stringify(r3));
+    assert.strictEqual(r3.paid_today, 2);
   } finally { global.fetch = realFetch; await t.close(); }
 });

@@ -45,6 +45,11 @@ function digestVars(pos) {
 }
 
 /** Monta o texto da cobrança diária de um cliente (ou null se nada vence hoje nem está atrasado). */
+/** O cliente pagou algum valor hoje (baixa manual ou pelo link)? */
+async function paidToday(db, clientId, today) {
+  return !!(await db.one(`SELECT 1 AS ok FROM payments p JOIN loans l ON l.id=p.loan_id WHERE l.client_id=$1 AND p.paid_at=$2 AND p.amount_cents>0 LIMIT 1`, [clientId, today]));
+}
+
 async function buildDigest(db, { client, settings, today, rows, templateBody, createCharge = true }) {
   const pos = dailyPosition(rows, today);
   if (!pos.total_cents) return null;
@@ -221,6 +226,9 @@ async function runAutomations(db, opts = {}) {
     for (const [clientId, rows] of dailyByClient) {
       const key = `dg:c${clientId}:${today}${suffix}`;
       if (sentKeys.has(key)) continue;
+      // Conferido na hora de cada envio (a rodada leva mais de 1 hora): quem já pagou qualquer valor hoje
+      // não recebe mais avisos no dia. Os saldos antigos podem estar desatualizados, então pagar já basta.
+      if (await paidToday(db, clientId, today)) { summary.paid_today = (summary.paid_today || 0) + 1; continue; }
       const client = await memo(cache.c, clientId, () => db.one('SELECT * FROM clients WHERE id=$1', [clientId]));
       const settings = await memo(cache.s, rows[0].owner_id, () => accountSettings(db, rows[0].owner_id));
       const d = await buildDigest(db, { client, settings, today, rows, templateBody: tpl, createCharge: !opts.dryRun });
