@@ -64,6 +64,10 @@ async function buildContext(db, { settings, client, loan, installment, applicati
     ctx.qtd_parcelas = String(loan.installments_count);
     ctx.saldo_devedor = F.formatBRL(await loanBalance(db, loan, today));
     const insts = await db.query("SELECT * FROM installments WHERE loan_id=$1 AND status<>'canceled' ORDER BY number", [loan.id]);
+    if (insts[0]) {
+      ctx.primeira_parcela = F.formatDateBR(insts[0].due_date);
+      ctx.valor_parcela = F.formatBRL(insts[0].amount_cents);
+    }
     ctx.cronograma = insts.map((i) => `${i.number}/${loan.installments_count} – ${F.formatDateBR(i.due_date)} – ${F.formatBRL(i.amount_cents)}`).join('\n');
   }
   if (installment && loan) {
